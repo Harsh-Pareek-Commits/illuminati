@@ -154,3 +154,12 @@ def test_timeout_and_disabled_model():
     off = CliAdapter(entry("qwen"), "/tmp", runner=FakeRun())
     with pytest.raises(AgentError, match="disabled"):
         off.call("hi")
+
+
+def test_antigravity_installer_gets_no_unsupported_flags():
+    """Google's install.sh accepts only -d/--dir and -h; anything else exits 'Unknown parameter' (setup failed)."""
+    import json, pathlib, re
+    reg = json.loads((pathlib.Path(__file__).resolve().parents[1] / "illuminati/presets/models.json").read_text())
+    inst = next(m for m in reg["models"] if m["id"] == "antigravity")["install"]
+    after = inst.split("install.sh", 1)[1]
+    assert not [f for f in re.findall(r"\s(--?[a-z][\w-]*)", after) if f not in ("-d", "--dir")]

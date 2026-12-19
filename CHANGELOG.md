@@ -3,6 +3,12 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.5.2 — 2026-12-20
+
+- Fix: Antigravity setup failed. Google's live install script accepts only `--dir`/`--help`; the flags from
+  its docs page made it exit "Unknown parameter". Now run with no flags.
+- When a setup step fails, the status card shows that step's last lines (no scrolling the log).
+
 ## 0.5.1 — 2026-12-19
 
 - Keyring wrapper keeps its D-Bus socket in a short private /tmp folder (socket paths max 108 chars;

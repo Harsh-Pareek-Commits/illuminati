@@ -104,7 +104,7 @@
       "name": "Antigravity (Gemini)",
       "account": "Google account (Gemini / AI Pro)",
       "version": "",
-      "install": "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl ca-certificates tar gzip dbus gnome-keyring >/dev/null && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --skip-aliases --skip-path",
+      "install": "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl ca-certificates tar gzip dbus gnome-keyring >/dev/null && curl -fsSL https://antigravity.google/cli/install.sh | bash",
       "install_note": "Google replaced Gemini CLI's Google sign-in with Antigravity CLI on 2026-06-18. Not on npm; the official script installs the latest build to ~/.local/bin/agy. Its sign-in lives in a keyring, started per call by /opt/illuminati/with-keyring. No documented way to stop self-updates or switch tools off: the safety tests record the tested version and must pass.",
       "command": [
         "/opt/illuminati/with-keyring",

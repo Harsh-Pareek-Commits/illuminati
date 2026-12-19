@@ -779,6 +779,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             long all = SystemClock.elapsedRealtime();
             boolean ok = true;
+            final java.util.ArrayDeque<String> tail = new java.util.ArrayDeque<>();
+            String failedStep = "";
             for (int i = 0; i < steps.length; i++) {
                 String[] step = steps[i];
                 setRow(stepRows[i], "\u25D4  " + step[0] + "  \u00B7 running", GOLD);
@@ -790,7 +792,11 @@ public class MainActivity extends Activity {
                         runtime.extract(this::appendLog);
                         passed = true;
                     } else {
-                        passed = runtime.run(step[1], this::appendLog) == 0;
+                        tail.clear();
+                        passed = runtime.run(step[1], line -> {
+                            appendLog(line);
+                            if (!line.trim().isEmpty()) { tail.addLast(line); if (tail.size() > 8) tail.removeFirst(); }
+                        }) == 0;
                     }
                 } catch (Exception e) {
                     appendLog("ERROR " + e);
@@ -798,11 +804,11 @@ public class MainActivity extends Activity {
                 }
                 setRow(stepRows[i], (passed ? "\u2713  " : "\u2715  ") + step[0] + "  \u00B7 " + secs(t),
                         passed ? GREEN : RED);
-                if (!passed) { ok = false; break; }
+                if (!passed) { ok = false; failedStep = step[0]; break; }
             }
             long mb = runtime.sizeBytes() / (1024 * 1024);
             String msg = (ok ? "Setup finished in " : "Setup stopped after ") + secs(all) + " \u00B7 " + mb + " MB used";
-            setStatus(ok ? msg : msg + ". Open the log below for the error.", ok ? GREEN : RED);
+            setStatus(ok ? msg : msg + ". " + failedStep + " failed:\n" + String.join("\n", tail), ok ? GREEN : RED);
             if (ok) { try { runtime.refresh(); } catch (Exception e) { appendLog("refresh failed: " + e); } checks(); refreshSignIns(); }
             setBusy(false, null);
         }).start();
