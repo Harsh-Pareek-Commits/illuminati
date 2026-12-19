@@ -56,6 +56,15 @@ jobs:
         with:
           name: illuminati-spike
           path: illuminati-spike.apk
+      - name: Publish to the apk branch (latest build only, history replaced)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir apk-branch && cd apk-branch
+          git init -q -b apk
+          cp ../illuminati-spike.apk .
+          echo "Build #${{ github.run_number }} from ${GITHUB_SHA::7}" > BUILD.txt
+          git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "APK build #${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" apk
       - name: Publish to the latest-build release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
