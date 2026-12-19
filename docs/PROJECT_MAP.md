@@ -25,7 +25,7 @@ One line per file that matters. Read this before opening any code; open a file o
 
 | Path | What |
 | --- | --- |
-| `fetch-runtime.sh` | CI only: pulls proot, loader, libtalloc (Termux repo, arm64) into `jniLibs`, patches lib names; exports `debian:bookworm-slim` arm64 into `assets` |
+| `fetch-runtime.sh` | CI only: pulls proot, loader, libtalloc, libandroid-shmem (Termux repo, arm64) into `jniLibs`, patches lib names, fails if any library need is unmet; exports `debian:bookworm-slim` arm64 into `assets` |
 | `app/build.gradle` | targetSdk 28 (needed to run binaries from app storage), arm64 only, fixed debug key, commons-compress |
 | `app/src/main/AndroidManifest.xml` | INTERNET, WAKE_LOCK, battery-exemption permission; `extractNativeLibs=true` |
 | `.../spike/Runtime.java` | Embedded runtime: unpack base (`extract`), DNS/apt/fake-/proc config, `run(cmd)` via proot, storage size |

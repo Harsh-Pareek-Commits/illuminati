@@ -15,7 +15,7 @@ cd build-tmp
 echo "== Termux package index"
 curl -fsSL "$REPO/dists/stable/main/binary-aarch64/Packages" -o Packages
 deb_path() { awk -v p="$1" '$1=="Package:"{cur=$2} cur==p && $1=="Filename:"{print $2; exit}' Packages; }
-for pkg in proot libtalloc; do
+for pkg in proot libtalloc libandroid-shmem; do
   path=$(deb_path "$pkg")
   [ -n "$path" ] || { echo "package $pkg not found in index"; exit 1; }
   echo "$pkg -> $path"
@@ -31,12 +31,15 @@ TALLOC=$(ls "$PREFIX_TALLOC"/lib/libtalloc.so.2* | grep -v '\.so\.2$' | head -1 
 cp "$PREFIX_PROOT/bin/proot" proot
 cp "$PREFIX_PROOT/libexec/proot/loader" loader
 cp -L "$TALLOC" libtalloc.so
+cp -L x-libandroid-shmem/data/data/com.termux/files/usr/lib/libandroid-shmem.so libandroid-shmem.so
 
 echo "== proot needs (before patch)"
 readelf -d proot | grep -E 'NEEDED|RUNPATH|RPATH' || true
 patchelf --replace-needed libtalloc.so.2 libtalloc.so proot
 patchelf --remove-rpath proot
 patchelf --set-soname libtalloc.so libtalloc.so
+patchelf --remove-rpath libtalloc.so
+patchelf --remove-rpath libandroid-shmem.so
 echo "== proot needs (after patch)"
 readelf -d proot | grep -E 'NEEDED|RUNPATH|RPATH' || true
 readelf -d libtalloc.so | grep -E 'NEEDED|SONAME' || true
@@ -44,6 +47,21 @@ readelf -d libtalloc.so | grep -E 'NEEDED|SONAME' || true
 cp proot "../$JNI/libproot.so"
 cp loader "../$JNI/libproot-loader.so"
 cp libtalloc.so "../$JNI/libtalloc.so"
+cp libandroid-shmem.so "../$JNI/libandroid-shmem.so"
+
+echo "== Every library need must be shipped or part of Android"
+SYSTEM_LIBS="libc.so libm.so libdl.so liblog.so"
+missing=0
+for f in ../$JNI/*.so; do
+  for need in $(readelf -d "$f" | awk -F'[][]' '/NEEDED/{print $2}'); do
+    if ! echo " $SYSTEM_LIBS " | grep -q " $need " && [ ! -f "../$JNI/$need" ]; then
+      echo "MISSING: $(basename "$f") needs $need"; missing=1
+    fi
+  done
+  readelf -d "$f" | grep -qE 'RUNPATH|RPATH' && { echo "RPATH left in $(basename "$f")"; missing=1; }
+done
+[ $missing -eq 0 ] || { echo "Library check failed"; exit 1; }
+echo "all library needs satisfied"
 
 echo "== Debian base ($DEBIAN_IMAGE, arm64)"
 docker pull -q --platform linux/arm64 "$DEBIAN_IMAGE"

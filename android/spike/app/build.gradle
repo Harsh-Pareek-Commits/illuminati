@@ -35,7 +35,7 @@ android {
         // proot must exist as a real file on disk to be executed.
         jniLibs {
             useLegacyPackaging true
-            keepDebugSymbols += ['**/libproot.so', '**/libproot-loader.so', '**/libtalloc.so']
+            keepDebugSymbols += ['**/libproot.so', '**/libproot-loader.so', '**/libtalloc.so', '**/libandroid-shmem.so']
         }
     }
     androidResources {

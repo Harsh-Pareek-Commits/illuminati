@@ -7,6 +7,8 @@ Updated in the same commit as any change that moves the project. Keep it under o
 
 ## Done
 
+- Build #8 on phone: base unpacked; proot failed to start (`CANNOT LINK EXECUTABLE`): proot also needs `libandroid-shmem.so`, now shipped; CI now fails if any shipped library need is missing.
+
 - Architecture approved and frozen; revised the same day to a self-contained runtime (no Termux).
 - Backend skeleton: states, budgets, strict models, validator, mock adapter; 23 tests pass.
 - Spike APK builds in CI and is published to the `apk` branch and the `latest-build` release.
