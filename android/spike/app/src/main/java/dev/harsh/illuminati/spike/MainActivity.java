@@ -2,7 +2,9 @@ package dev.harsh.illuminati.spike;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -10,10 +12,13 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -22,7 +27,7 @@ import java.util.Deque;
 
 /**
  * Runtime spike: proves a self-contained APK can host Node, Python and the three CLIs.
- * Tap "Set up runtime" once; it shows each step's result and the measured numbers.
+ * Logic: STEPS run once in order, CHECKS confirm each tool. UI only shows their state.
  */
 public class MainActivity extends Activity {
 
@@ -45,102 +50,212 @@ public class MainActivity extends Activity {
 
     /** Checks run after setup: {label, command}. Pass = exit code 0. */
     private static final String[][] CHECKS = {
-            {"python3", "python3 --version"},
-            {"node", "node -v"},
-            {"claude", "claude --version"},
-            {"codex", "codex --version"},
-            {"gemini", "gemini --version"},
-            {"network from runtime", "curl -sI https://registry.npmjs.org | head -1"},
+            {"Python", "python3 --version"},
+            {"Node.js", "node -v"},
+            {"Claude Code", "claude --version"},
+            {"Codex CLI", "codex --version"},
+            {"Gemini CLI", "gemini --version"},
+            {"Internet from runtime", "curl -sI https://registry.npmjs.org | head -1"},
     };
 
+    // Palette
+    private static final int BG = Color.parseColor("#0E0F13");
+    private static final int CARD = Color.parseColor("#181A21");
+    private static final int LINE = Color.parseColor("#262934");
+    private static final int TEXT = Color.parseColor("#ECEDF1");
+    private static final int MUTED = Color.parseColor("#8B8F9C");
+    private static final int GOLD = Color.parseColor("#E3B341");
+    private static final int GREEN = Color.parseColor("#3FB950");
+    private static final int RED = Color.parseColor("#F85149");
+
     private Runtime runtime;
-    private TextView summary;
-    private TextView log;
-    private ScrollView logScroll;
-    private Button setupButton;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Deque<String> logLines = new ArrayDeque<>();
     private volatile boolean busy;
     private volatile boolean redrawPending;
 
+    private TextView status, footer, log, batteryState;
+    private ProgressBar progress;
+    private ScrollView logScroll;
+    private TextView[] stepRows, checkRows;
+
+    // ---------- layout ----------
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         runtime = new Runtime(this);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(40, 96, 40, 24);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(BG);
+        page.setPadding(dp(20), dp(28), dp(20), dp(24));
 
-        TextView title = new TextView(this);
-        title.setText("Illuminati Spike");
-        title.setTextSize(24);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        page.addView(text("Illuminati", 28, TEXT, true));
+        TextView sub = text("Runtime check", 15, GOLD, false);
+        sub.setPadding(0, 0, 0, dp(16));
+        page.addView(sub);
 
-        Button battery = button("1. Allow running in the background (one dialog)", v -> askBatteryExemption());
-        root.addView(battery);
-        setupButton = button("2. Set up runtime", v -> startSetup());
-        root.addView(setupButton);
-        root.addView(button("3. Run checks again", v -> startChecks()));
+        status = text("", 15, TEXT, false);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setVisibility(View.GONE);
+        LinearLayout statusCard = card();
+        statusCard.addView(status);
+        statusCard.addView(progress);
+        page.addView(statusCard);
 
+        LinearLayout bg = card();
+        bg.addView(text("Run in the background", 16, TEXT, true));
+        batteryState = text("", 14, MUTED, false);
+        bg.addView(batteryState);
+        bg.addView(button("Allow", false, v -> askBatteryExemption()));
+        page.addView(bg);
+
+        LinearLayout setup = card();
+        setup.addView(text("Setup", 16, TEXT, true));
+        stepRows = rows(setup, STEPS);
+        setup.addView(button("Set up runtime", true, v -> startSetup()));
+        page.addView(setup);
+
+        LinearLayout checks = card();
+        checks.addView(text("Checks", 16, TEXT, true));
+        checkRows = rows(checks, CHECKS);
+        checks.addView(button("Run checks", false, v -> startChecks()));
+        footer = text("", 13, MUTED, false);
+        checks.addView(footer);
+        page.addView(checks);
+
+        LinearLayout tools = card();
+        tools.addView(text("Diagnostics", 16, TEXT, true));
         EditText cmd = new EditText(this);
-        cmd.setHint("Command to run in the runtime, e.g. claude --help");
+        cmd.setHint("Command, e.g. claude --help");
+        cmd.setHintTextColor(MUTED);
+        cmd.setTextColor(TEXT);
         cmd.setSingleLine(true);
-        root.addView(cmd);
-        root.addView(button("Run command", v -> runOne(cmd.getText().toString())));
-
-        summary = new TextView(this);
-        summary.setTextSize(15);
-        summary.setTextIsSelectable(true);
-        summary.setPadding(0, 24, 0, 16);
-        root.addView(summary);
-
-        log = new TextView(this);
+        cmd.setTypeface(Typeface.MONOSPACE);
+        cmd.setBackground(rounded(BG, LINE, 10));
+        cmd.setPadding(dp(12), dp(10), dp(12), dp(10));
+        tools.addView(cmd);
+        tools.addView(button("Run", false, v -> runOne(cmd.getText().toString())));
+        TextView toggle = text("Show log \u25BE", 14, GOLD, false);
+        toggle.setPadding(0, dp(12), 0, dp(4));
+        tools.addView(toggle);
+        log = text("", 11, MUTED, false);
         log.setTypeface(Typeface.MONOSPACE);
-        log.setTextSize(11);
         log.setTextIsSelectable(true);
         logScroll = new ScrollView(this);
         logScroll.addView(log);
-        root.addView(logScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        logScroll.setVisibility(View.GONE);
+        tools.addView(logScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)));
+        toggle.setOnClickListener(v -> {
+            boolean show = logScroll.getVisibility() != View.VISIBLE;
+            logScroll.setVisibility(show ? View.VISIBLE : View.GONE);
+            toggle.setText(show ? "Hide log \u25B4" : "Show log \u25BE");
+        });
+        page.addView(tools);
 
-        setContentView(root);
-        summary.setText(runtime.isExtracted() ? "Runtime found. Tap 3 to check it." : "Not set up yet. Tap 1, then 2.");
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.addView(page);
+        setContentView(scroll);
+
+        status.setText(runtime.isExtracted()
+                ? "Runtime installed. Run checks to confirm."
+                : "Not set up yet. Allow background running, then tap Set up runtime.");
     }
 
-    private Button button(String text, android.view.View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
+    @Override
+    protected void onResume() {
+        super.onResume();
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        boolean ok = pm.isIgnoringBatteryOptimizations(getPackageName());
+        batteryState.setText(ok ? "\u2713 Allowed" : "Needed so setup isn't stopped when the screen turns off.");
+        batteryState.setTextColor(ok ? GREEN : MUTED);
+    }
+
+    private TextView[] rows(LinearLayout parent, String[][] items) {
+        TextView[] out = new TextView[items.length];
+        for (int i = 0; i < items.length; i++) {
+            TextView r = text("\u25CB  " + items[i][0], 15, MUTED, false);
+            r.setPadding(0, dp(7), 0, dp(7));
+            parent.addView(r);
+            out[i] = r;
+        }
+        return out;
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(rounded(CARD, LINE, 16));
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return t;
+    }
+
+    private TextView button(String label, boolean primary, View.OnClickListener l) {
+        TextView b = text(label, 15, primary ? BG : GOLD, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(primary ? rounded(GOLD, GOLD, 12) : rounded(CARD, GOLD, 12));
+        b.setPadding(dp(16), dp(12), dp(16), dp(12));
+        b.setClickable(true);
         b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        b.setLayoutParams(lp);
         return b;
     }
 
+    private GradientDrawable rounded(int fill, int stroke, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(radiusDp));
+        g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    // ---------- actions ----------
+
     private void askBatteryExemption() {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        if (pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            addSummary("Background: already allowed");
-            return;
-        }
+        if (pm.isIgnoringBatteryOptimizations(getPackageName())) return;
         try {
             startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     Uri.parse("package:" + getPackageName())));
         } catch (Exception e) {
-            addSummary("Could not open the battery dialog: " + e.getClass().getSimpleName());
+            setStatus("Couldn't open the battery dialog: " + e.getClass().getSimpleName(), RED);
         }
     }
 
-    // ---------- work ----------
-
     private void startSetup() {
         if (busy) return;
-        busy = true;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setSummary("Setting up. Keep the app open; the first run takes 5-15 minutes.\n");
+        setBusy(true, "Setting up. Keep the app open; the first run takes 5-15 minutes.");
         new Thread(() -> {
             long all = SystemClock.elapsedRealtime();
             boolean ok = true;
-            for (String[] step : STEPS) {
+            for (int i = 0; i < STEPS.length; i++) {
+                String[] step = STEPS[i];
+                setRow(stepRows[i], "\u25D4  " + step[0] + "  \u00B7 running", GOLD);
                 long t = SystemClock.elapsedRealtime();
                 appendLog("\n=== " + step[0]);
                 boolean passed;
@@ -155,26 +270,30 @@ public class MainActivity extends Activity {
                     appendLog("ERROR " + e);
                     passed = false;
                 }
-                addSummary((passed ? "\u2705 " : "\u274C ") + step[0] + "  (" + secs(t) + ")");
+                setRow(stepRows[i], (passed ? "\u2713  " : "\u2715  ") + step[0] + "  \u00B7 " + secs(t),
+                        passed ? GREEN : RED);
                 if (!passed) { ok = false; break; }
             }
-            addSummary((ok ? "Setup finished" : "Setup stopped") + " in " + secs(all)
-                    + ". Storage used: " + (runtime.sizeBytes() / (1024 * 1024)) + " MB");
+            long mb = runtime.sizeBytes() / (1024 * 1024);
+            String msg = (ok ? "Setup finished in " : "Setup stopped after ") + secs(all) + " \u00B7 " + mb + " MB used";
+            setStatus(ok ? msg : msg + ". Open the log below for the error.", ok ? GREEN : RED);
             if (ok) checks();
-            done();
+            setBusy(false, null);
         }).start();
     }
 
     private void startChecks() {
         if (busy) return;
-        busy = true;
-        new Thread(() -> { checks(); done(); }).start();
+        setBusy(true, "Running checks...");
+        new Thread(() -> { checks(); setBusy(false, null); }).start();
     }
 
     private void checks() {
-        if (!runtime.isExtracted()) { addSummary("Set up the runtime first."); return; }
-        addSummary("\nChecks:");
-        for (String[] c : CHECKS) {
+        if (!runtime.isExtracted()) { setStatus("Set up the runtime first.", MUTED); return; }
+        int passed = 0;
+        for (int i = 0; i < CHECKS.length; i++) {
+            String[] c = CHECKS[i];
+            setRow(checkRows[i], "\u25D4  " + c[0] + "  \u00B7 checking", GOLD);
             long t = SystemClock.elapsedRealtime();
             StringBuilder out = new StringBuilder();
             int rc;
@@ -185,43 +304,54 @@ public class MainActivity extends Activity {
                 out.append(e);
             }
             String first = out.toString().trim();
-            if (first.length() > 60) first = first.substring(0, 60) + "...";
-            addSummary((rc == 0 ? "\u2705 " : "\u274C ") + c[0] + ": " + first + "  (" + secs(t) + ")");
+            if (first.length() > 40) first = first.substring(0, 40) + "\u2026";
+            if (rc == 0) passed++;
+            setRow(checkRows[i], (rc == 0 ? "\u2713  " : "\u2715  ") + c[0] + "  \u00B7 " + first + "  \u00B7 " + secs(t),
+                    rc == 0 ? GREEN : RED);
         }
+        final int p = passed;
+        ui.post(() -> footer.setText(p + " of " + CHECKS.length + " checks passed"));
+        if (p == CHECKS.length) setStatus("All checks passed. The runtime works on this phone.", GREEN);
     }
 
     private void runOne(String command) {
         if (busy || command.trim().isEmpty()) return;
-        busy = true;
+        setBusy(true, "Running: " + command);
+        ui.post(() -> logScroll.setVisibility(View.VISIBLE));
         new Thread(() -> {
             appendLog("\n$ " + command);
             try {
-                int rc = runtime.run(command, this::appendLog);
-                appendLog("[exit " + rc + "]");
+                appendLog("[exit " + runtime.run(command, this::appendLog) + "]");
             } catch (Exception e) {
                 appendLog("ERROR " + e);
             }
-            done();
+            setBusy(false, null);
         }).start();
     }
 
-    private void done() {
-        busy = false;
-        ui.post(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
+    // ---------- state output ----------
+
+    private void setBusy(boolean b, String msg) {
+        busy = b;
+        ui.post(() -> {
+            progress.setVisibility(b ? View.VISIBLE : View.GONE);
+            if (b) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (msg != null) { status.setText(msg); status.setTextColor(TEXT); }
+        });
     }
 
-    // ---------- output ----------
+    private void setStatus(String s, int color) {
+        ui.post(() -> { status.setText(s); status.setTextColor(color); });
+    }
+
+    private void setRow(TextView row, String s, int color) {
+        ui.post(() -> { row.setText(s); row.setTextColor(color); });
+    }
 
     private static String secs(long since) {
-        return ((SystemClock.elapsedRealtime() - since) / 1000) + " s";
-    }
-
-    private void setSummary(String s) {
-        ui.post(() -> summary.setText(s));
-    }
-
-    private void addSummary(String s) {
-        ui.post(() -> summary.append(s + "\n"));
+        long s = (SystemClock.elapsedRealtime() - since) / 1000;
+        return s >= 60 ? (s / 60) + " min " + (s % 60) + " s" : s + " s";
     }
 
     private void appendLog(String s) {
@@ -229,7 +359,7 @@ public class MainActivity extends Activity {
             logLines.addLast(s);
             while (logLines.size() > 400) logLines.removeFirst();
         }
-        if (redrawPending) return;  // at most ~4 redraws a second, however fast lines arrive
+        if (redrawPending) return;  // at most ~4 redraws a second
         redrawPending = true;
         ui.postDelayed(() -> {
             redrawPending = false;

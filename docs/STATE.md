@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-19, spike build #6.
+**Last update:** 2026-12-19, spike UI polish (build #7+).
 
 ## Done
 
@@ -18,6 +18,10 @@ Updated in the same commit as any change that moves the project. Keep it under o
 2. If proot fails inside the app: read the log, fix `Runtime.run` or `fetch-runtime.sh`.
 3. When all three CLIs run: in-app sign-in screens (show link/code, open browser, accept pasted code).
 4. Then the Phase 0 tests inside the app: JSON output, security (fail closed), survival, performance.
+
+## UI direction (Phase 4)
+
+Claude-style layout: projects list → project page (councils, instructions, files) → council as a chat thread with one bubble colour per agent and a composer. Illuminati's own look.
 
 ## Open problems
 

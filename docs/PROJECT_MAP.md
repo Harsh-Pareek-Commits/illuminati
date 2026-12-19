@@ -29,7 +29,8 @@ One line per file that matters. Read this before opening any code; open a file o
 | `app/build.gradle` | targetSdk 28 (needed to run binaries from app storage), arm64 only, fixed debug key, commons-compress |
 | `app/src/main/AndroidManifest.xml` | INTERNET, WAKE_LOCK, battery-exemption permission; `extractNativeLibs=true` |
 | `.../spike/Runtime.java` | Embedded runtime: unpack base (`extract`), DNS/apt/fake-/proc config, `run(cmd)` via proot, storage size |
-| `.../spike/MainActivity.java` | Spike UI: battery dialog, setup steps (`STEPS`), checks (`CHECKS`), command box, log |
+| `.../spike/MainActivity.java` | Spike UI (dark cards): battery card, setup rows (`STEPS`), check rows (`CHECKS`), diagnostics command box, collapsible log |
+| `app/src/main/res/` | Launcher icon (eye in triangle, adaptive), colours |
 | `spike-debug.keystore` | Debug signing key (spike only, password `android`) |
 
 ## backend/ (Python, tested with mocks only)

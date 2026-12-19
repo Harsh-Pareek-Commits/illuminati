@@ -4,6 +4,8 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-19 | Real app UI follows Claude's layout patterns: projects list, project page (councils, instructions, files), chat-style council thread with agent bubbles and a composer | User's choice; familiar to him. Own look and logo, no copied branding |
+| 2026-12-19 | Spike gets a dark theme, cards, status rows and an eye-in-triangle icon | Usable for days of testing; logic unchanged |
 | 2026-12-19 | CI also pushes the APK to an `apk` branch (latest only, history replaced) | Release/artifact downloads use a host this agent can't reach; git can |
 | 2026-12-19 | Base image read as `debian-rootfs.tar` or `.tar.gz` | AAPT gunzips `.gz` assets and drops the extension |
 | 2026-12-19 | Spike targets SDK 28 | From 29 on Android blocks running binaries from app storage; sideloaded, so allowed |
