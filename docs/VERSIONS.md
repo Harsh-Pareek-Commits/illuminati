@@ -4,13 +4,13 @@ Filled in from Phase 0 results (`phase0/results/versions.txt`). Only versions th
 
 | Component | Tested version | Known-good | Notes |
 | --- | --- | --- | --- |
-| Termux | | | |
-| Debian (proot-distro) | | | |
-| Node.js | | | |
-| Python | | | |
-| Claude Code | | | |
-| Codex CLI | | | |
-| Gemini CLI | | | |
+| Termux | not used | | replaced by the in-app runtime |
+| Debian (proot-distro) | bookworm-slim (in app) | | runs (build #9); auth/JSON/security not tested yet |
+| Node.js | v22.24.0 | | runs (build #9); auth/JSON/security not tested yet |
+| Python | 3.11.2 | | runs (build #9); auth/JSON/security not tested yet |
+| Claude Code | 2.1.353 | | runs (build #9); auth/JSON/security not tested yet |
+| Codex CLI | 0.179.0 | | runs (build #9); auth/JSON/security not tested yet |
+| Gemini CLI | 0.74.1 | | runs (build #9); auth/JSON/security not tested yet |
 
 ## Upgrade procedure
 

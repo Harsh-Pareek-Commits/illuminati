@@ -3,9 +3,11 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-19, spike UI polish (build #7+).
+**Last update:** 2026-12-19, build #9: runtime works on the S25 Ultra.
 
 ## Done
+
+- **Gate passed (runtime): build #9 on the S25 Ultra, all 6 checks green.** Setup times: packages 45 s, Node 24 s, Claude Code 21 s, Codex 17 s, Gemini 26 s (base was already unpacked). Versions in `docs/VERSIONS.md`.
 
 - Build #8 on phone: base unpacked; proot failed to start (`CANNOT LINK EXECUTABLE`): proot also needs `libandroid-shmem.so`, now shipped; CI now fails if any shipped library need is missing.
 
@@ -17,10 +19,9 @@ Updated in the same commit as any change that moves the project. Keep it under o
 
 ## Next
 
-1. Install spike build #6 on the Galaxy S25 Ultra; run setup; record each step's ✅/❌, timings, storage.
-2. If proot fails inside the app: read the log, fix `Runtime.run` or `fetch-runtime.sh`.
-3. When all three CLIs run: in-app sign-in screens (show link/code, open browser, accept pasted code).
-4. Then the Phase 0 tests inside the app: JSON output, security (fail closed), survival, performance.
+1. In-app sign-in screens (show link/code, open browser, accept pasted code) for Claude, ChatGPT, Google.
+2. Phase 0 tests inside the app: subscription-only auth, JSON output, security (fail closed), survival, performance, token benchmarks; results feed `Registry.record_test`.
+3. Record storage used and a clean first-run time (base unpack included).
 
 ## UI direction (Phase 4)
 
@@ -28,7 +29,6 @@ Claude-style layout: projects list → project page (councils, instructions, fil
 
 ## Open problems
 
-- Untested on a device: proot from `nativeLibraryDir`, libtalloc loading, DNS, apt as fake root, npm installs.
 - Phantom process limit with the Developer option off: unknown until tested.
 - Real CLI flags (`--tools ""`, JSON modes, auto-update settings) unconfirmed.
 
