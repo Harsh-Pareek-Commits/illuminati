@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.harsh.illuminati.spike'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dev.harsh.illuminati.spike'
+        minSdk 26
+        // Target 28 on purpose: from 29 on, Android forbids an app from running programs
+        // stored in its own data folder, which is exactly what the embedded runtime needs.
+        // This is the same choice F-Droid Termux makes. Sideloaded, so no store rule applies.
+        //noinspection ExpiredTargetSdkVersion
+        targetSdk 28
+        versionCode Integer.parseInt(System.getenv("BUILD_NUMBER") ?: "1")
+        versionName "0.2." + (System.getenv("BUILD_NUMBER") ?: "1")
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    // Fixed debug key so each new build installs over the previous one (spike only).
+    signingConfigs {
+        spike {
+            storeFile rootProject.file('spike-debug.keystore')
+            storePassword 'android'
+            keyAlias 'p0debug'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.spike }
+    }
+    packaging {
+        // proot must exist as a real file on disk to be executed.
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols += ['**/libproot.so', '**/libproot-loader.so', '**/libtalloc.so']
+        }
+    }
+    androidResources {
+        // The base image is already compressed.
+        noCompress 'gz'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation 'org.apache.commons:commons-compress:1.27.1'
+}

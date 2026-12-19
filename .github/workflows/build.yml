@@ -27,13 +27,6 @@ jobs:
           pip install -e ".[dev]"
           pytest -q
 
-  phase0-scripts:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Shell syntax check
-        run: for f in phase0/*.sh phase0/tests/*.sh; do bash -n "$f"; done
-
   apk:
     runs-on: ubuntu-latest
     steps:
@@ -45,17 +38,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-      - name: Build test APK
-        working-directory: android/p0-launcher
+      - name: Fetch proot and the Debian base
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q patchelf
+          bash android/spike/fetch-runtime.sh
+      - name: Build spike APK
+        working-directory: android/spike
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: gradle --no-daemon assembleDebug
       - name: Rename APK
-        run: cp android/p0-launcher/app/build/outputs/apk/debug/app-debug.apk illuminati-p0-launcher.apk
+        run: |
+          cp android/spike/app/build/outputs/apk/debug/app-debug.apk illuminati-spike.apk
+          ls -lh illuminati-spike.apk
+          unzip -l illuminati-spike.apk | grep -E 'lib/arm64-v8a|debian-rootfs'
       - uses: actions/upload-artifact@v4
         with:
-          name: illuminati-p0-launcher
-          path: illuminati-p0-launcher.apk
+          name: illuminati-spike
+          path: illuminati-spike.apk
       - name: Publish to the latest-build release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -63,9 +63,10 @@ jobs:
         run: |
           notes="Build #${{ github.run_number }} from ${GITHUB_SHA::7}. Install over the previous version."
           if gh release view latest-build >/dev/null 2>&1; then
-            gh release upload latest-build illuminati-p0-launcher.apk --clobber
+            gh release delete-asset latest-build illuminati-p0-launcher.apk -y 2>/dev/null || true
+            gh release upload latest-build illuminati-spike.apk --clobber
             gh release edit latest-build --notes "$notes"
           else
-            gh release create latest-build illuminati-p0-launcher.apk --prerelease \
+            gh release create latest-build illuminati-spike.apk --prerelease \
               --title "Latest build" --notes "$notes"
           fi

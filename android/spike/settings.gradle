@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "p0-launcher"
+rootProject.name = "illuminati-spike"
 include(":app")

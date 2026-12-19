@@ -25,3 +25,7 @@ android/local.properties
 
 # OS
 .DS_Store
+
+# Built in CI, never committed
+android/spike/app/src/main/jniLibs/
+android/spike/app/src/main/assets/debian-rootfs.tar.gz
