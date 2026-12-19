@@ -21,7 +21,7 @@ Updated in the same commit as any change that moves the project. Keep it under o
 
 ## UI direction (Phase 4)
 
-Claude-style layout: projects list → project page (councils, instructions, files) → council as a chat thread with one bubble colour per agent and a composer. Illuminati's own look.
+Claude-style layout: projects list → project page (councils, instructions, files) → council as a chat thread with one bubble colour per agent and a composer. Illuminati's own look. **Settings → Models** holds every model change: add, remove, enable/disable, test sign-in, default roles per task type.
 
 ## Open problems
 
