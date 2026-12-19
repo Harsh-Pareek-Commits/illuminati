@@ -4,7 +4,7 @@ These rules apply to every change in this repo, by a person, Claude Code, Codex 
 
 ## Architecture
 
-- The architecture is **frozen** (19 Dec 2026). Do not redesign approved components or start another architecture review round.
+- The architecture is **frozen** (19 Dec 2026), with one approved revision the same day: a self-contained runtime inside the APK, no Termux, backend reachable only through a Unix socket in app-private storage. Do not redesign approved components or start another architecture review round.
 - MVP scope is fixed: Projects, councils, Summary, Debate, Doc, Log, Decision card, notifications. Repo mode comes first after the MVP (Phase 5); voice input, Auto mode and role rotation come later. Do not add features to the MVP.
 - A phase starts only when the Phase 0 gates it depends on have passed (see `phase0/README.md`).
 

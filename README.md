@@ -2,9 +2,9 @@
 
 A phone-only Android app where several AI agents (by default Claude, Codex and Gemini) work as a council: one proposes, the others critique, and the debate converges on a reviewed result. It works for software design, decisions, plans, writing and everyday questions.
 
-Everything runs on one Galaxy S25 Ultra: the Android app, a Python backend inside Termux + Debian (proot), and the agent CLIs signed in with existing subscriptions. **No API keys, no servers, no paid services.**
+Everything runs on one Galaxy S25 Ultra inside the app itself: the APK carries its own Linux environment (proot + Debian in private storage), the Python backend and the agent CLIs signed in with existing subscriptions. No Termux; nothing else on the phone can send it commands. **No API keys, no servers, no paid services.**
 
-**Architecture status:** approved and frozen (19 Dec 2026). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Architecture status:** approved 19 Dec 2026, revised the same day to a self-contained runtime. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Repository layout
 
@@ -18,7 +18,7 @@ Everything runs on one Galaxy S25 Ultra: the Android app, a Python backend insid
 
 ## Current phase
 
-**Phase 0: feasibility on the phone.** Start with [phase0/README.md](phase0/README.md).
+**Phase 0: runtime spike** (a self-contained APK that sets up its own environment). The Termux scripts in `phase0/` are superseded and kept only for reference.
 
 ## Running the backend tests (no model calls)
 

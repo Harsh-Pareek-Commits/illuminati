@@ -1,3 +1,5 @@
+> **Superseded (19 Dec 2026).** Illuminati now carries its own runtime instead of using Termux. These scripts stay for reference; their checks move into the app's runtime spike.
+
 # Phase 0: feasibility on the Galaxy S25 Ultra
 
 Goal: prove, with measured results, that the three CLIs run on the phone on subscriptions only, safely, reliably and without hurting the phone. The full checklist with pass criteria is in the architecture doc's **Phase 0 checklist** tab; these scripts automate most of it.
