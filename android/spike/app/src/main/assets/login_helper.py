@@ -28,11 +28,14 @@ TIMEOUT_S = 600
 
 COMMANDS = {
     "claude": ["claude", "setup-token"],
-    "codex": ["codex", "login", "--device-auth"],
+    # Browser sign-in: the browser returns to Codex's own listener on this phone (localhost:1455).
+    # No ChatGPT "device code" setting needed.
+    "codex": ["codex", "login"],
     "gemini": ["gemini"],
 }
 ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>]|\r")
-URL = re.compile(r"https://[^\s\"'<>\x1b]+")
+URL = re.compile(r"https://[^\s\"'<>\x1b\x07]+")
+OSC8 = re.compile(r"\x1b\]8;[^;]*;(https://[^\x07\x1b]+)(?:\x07|\x1b\\)")
 DEVICE_CODE = re.compile(r"\b[A-Z0-9]{4,5}-[A-Z0-9]{4,5}\b")
 CLAUDE_OAUTH = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]{20,}")
 SECRET = re.compile(r"sk-ant-[0-9A-Za-z_\-]+|eyJ[0-9A-Za-z_\-.]{20,}|ya29\.[0-9A-Za-z_\-.]+|1//[0-9A-Za-z_\-]{20,}")
@@ -88,6 +91,7 @@ def main(cli):
     os.close(slave)
 
     buf, sent_url, sent_code, asked, last_tail = "", "", "", False, 0.0
+    raw_buf = ""  # undecorated output, to find hidden terminal hyperlinks (OSC 8) even across reads
     start = time.time()
     quit_sent_at = None
     inputs = [master, sys.stdin]
@@ -103,12 +107,14 @@ def main(cli):
             except OSError:
                 data = b""
             if data:
-                buf = (buf + ANSI.sub("", data.decode("utf-8", "replace")))[-30000:]
+                raw = data.decode("utf-8", "replace")
+                raw_buf = (raw_buf + raw)[-30000:]
+                buf = (buf + ANSI.sub("", raw))[-30000:]
         if sys.stdin in ready:
             line = sys.stdin.readline()
             if line == "":          # the app closed its side: stop listening, don't spin
                 inputs = [master]
-            elif line.strip():
+            else:  # an empty line from the app means "press Enter"
                 os.write(master, (line.strip() + "\r").encode())
 
         if cli == "claude":
@@ -116,7 +122,7 @@ def main(cli):
             if m:
                 save_claude_token(m.group(0))
                 buf = CLAUDE_OAUTH.sub("[saved]", buf)
-        urls = URL.findall(buf)
+        urls = [u for u in OSC8.findall(raw_buf) + URL.findall(buf) if "localhost" not in u]
         if urls and urls[-1] != sent_url:
             sent_url = urls[-1]
             emit(event="url", url=sent_url)

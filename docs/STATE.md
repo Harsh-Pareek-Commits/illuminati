@@ -19,13 +19,18 @@ Updated in the same commit as any change that moves the project. Keep it under o
 
 ## Next
 
-1. Test in-app sign-in on the phone for Claude (`claude setup-token`, paste code), Codex (`codex login --device-auth`, device code), Gemini (NO_BROWSER flow, paste code). Helper tested here against fake CLIs only.
+1. Test in-app sign-in on the phone for Claude (`claude setup-token`, paste code), Codex (`codex login`, browser returns to the app), Gemini (NO_BROWSER flow, paste code). Helper tested here against fake CLIs only.
 2. Phase 0 tests inside the app: subscription-only auth, JSON output, security (fail closed), survival, performance, token benchmarks; results feed `Registry.record_test`.
 3. Record storage used and a clean first-run time (base unpack included).
 
 ## UI direction (Phase 4)
 
 Claude-style layout: projects list → project page (councils, instructions, files) → council as a chat thread with one bubble colour per agent and a composer. Illuminati's own look. **Settings → Models** holds every model change: add, remove, enable/disable, test sign-in, default roles per task type.
+
+## Sign-in on phone (build #11)
+
+- Codex: device-code route blocked by a ChatGPT security setting; switched to browser sign-in.
+- Claude: panel stayed on "Starting"; likely its link was an OSC 8 hyperlink the helper stripped. Fixed; unconfirmed.
 
 ## Open problems
 

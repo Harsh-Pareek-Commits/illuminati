@@ -104,6 +104,8 @@ public class MainActivity extends Activity {
     private TextView openLink, copyCode, submitCode;
     private EditText codeInput;
     private volatile String signUrl = "";
+    private volatile boolean signFinished;
+    private final Deque<String> signRaw = new ArrayDeque<>();
 
     // ---------- layout ----------
 
@@ -243,7 +245,7 @@ public class MainActivity extends Activity {
         copyCode.setVisibility(View.GONE);
         signPanel.addView(copyCode);
         codeInput = new EditText(this);
-        codeInput.setHint("Paste the code from the browser");
+        codeInput.setHint("Paste a code, or type an answer");
         codeInput.setHintTextColor(MUTED);
         codeInput.setTextColor(TEXT);
         codeInput.setSingleLine(true);
@@ -255,9 +257,10 @@ public class MainActivity extends Activity {
         ip.topMargin = dp(12);
         codeInput.setLayoutParams(ip);
         signPanel.addView(codeInput);
-        submitCode = button("Submit code", true, v -> submitSignCode());
+        submitCode = button("Send", true, v -> submitSignCode(false));
         submitCode.setVisibility(View.GONE);
         signPanel.addView(submitCode);
+        signPanel.addView(button("Press Enter", false, v -> submitSignCode(true)));
         signTail = text("", 10, MUTED, false);
         signTail.setTypeface(Typeface.MONOSPACE);
         signTail.setPadding(0, dp(10), 0, 0);
@@ -290,11 +293,13 @@ public class MainActivity extends Activity {
             openLink.setVisibility(View.GONE);
             signCode.setVisibility(View.GONE);
             copyCode.setVisibility(View.GONE);
-            codeInput.setVisibility(View.GONE);
-            submitCode.setVisibility(View.GONE);
+            codeInput.setVisibility(View.VISIBLE);
+            submitCode.setVisibility(View.VISIBLE);
             codeInput.setText("");
             signTail.setText("");
         });
+        signFinished = false;
+        synchronized (signRaw) { signRaw.clear(); }
         new Thread(() -> {
             try {
                 Process p = runtime.start("python3 /opt/illuminati/login_helper.py " + m[0]);
@@ -304,7 +309,14 @@ public class MainActivity extends Activity {
                     String line;
                     while ((line = r.readLine()) != null) handleSignEvent(m, line);
                 }
-                p.waitFor();
+                int rc = p.waitFor();
+                if (!signFinished) {
+                    StringBuilder sb = new StringBuilder();
+                    synchronized (signRaw) { for (String l : signRaw) sb.append(l).append('\n'); }
+                    setSign("\u2715 Sign-in stopped (exit " + rc + ") before finishing. Its last output is below.", RED);
+                    String t = sb.toString();
+                    ui.post(() -> signTail.setText(t));
+                }
             } catch (Exception e) {
                 setSign("Sign-in could not start: " + e.getMessage(), RED);
             } finally {
@@ -317,11 +329,20 @@ public class MainActivity extends Activity {
 
     private void handleSignEvent(String[] m, String line) {
         JSONObject ev;
-        try { ev = new JSONObject(line); } catch (Exception notJson) { return; }  // proot/apt noise
+        try {
+            ev = new JSONObject(line);
+        } catch (Exception notJson) {  // not from the helper (e.g. a Python error): keep for diagnosis
+            synchronized (signRaw) {
+                signRaw.addLast(line);
+                while (signRaw.size() > 15) signRaw.removeFirst();
+            }
+            return;
+        }
         switch (ev.optString("event")) {
             case "url":
                 signUrl = ev.optString("url");
-                setSign("Tap below and sign in with your " + m[2] + ".", TEXT);
+                setSign("Tap below and sign in with your " + m[2] + ". If the page shows a code, paste it here; "
+                        + "otherwise this screen finishes on its own.", TEXT);
                 ui.post(() -> openLink.setVisibility(View.VISIBLE));
                 break;
             case "code":
@@ -342,6 +363,7 @@ public class MainActivity extends Activity {
                 ui.post(() -> signTail.setText(t));
                 break;
             case "done":
+                signFinished = true;
                 setSign("\u2713 " + m[1] + " signed in.", GREEN);
                 ui.post(() -> {
                     openLink.setVisibility(View.GONE);
@@ -351,6 +373,7 @@ public class MainActivity extends Activity {
                 });
                 break;
             case "failed":
+                signFinished = true;
                 setSign("\u2715 " + ev.optString("message") + ". The output below shows what happened.", RED);
                 break;
             default:
@@ -368,15 +391,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void submitSignCode() {
-        String code = codeInput.getText().toString().trim();
+    private void submitSignCode(boolean enterOnly) {
+        String code = enterOnly ? "" : codeInput.getText().toString().trim();
         OutputStream in = signInput;
-        if (code.isEmpty() || in == null) return;
+        if (in == null || (!enterOnly && code.isEmpty())) return;
         new Thread(() -> {
             try {
                 in.write((code + "\n").getBytes(StandardCharsets.UTF_8));
                 in.flush();
-                setSign("Code sent. Finishing sign-in...", TEXT);
+                setSign(enterOnly ? "Enter sent." : "Sent. Finishing sign-in...", TEXT);
             } catch (Exception e) {
                 setSign("Couldn't send the code: " + e.getMessage(), RED);
             }
