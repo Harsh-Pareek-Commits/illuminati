@@ -56,3 +56,5 @@ One line per file that matters. Read this before opening any code; open a file o
 ## phase0/ (superseded Termux route, reference only)
 
 Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move into the spike.
+
+- `android/spike/app/src/main/assets/safety_tests.py` — Phase 0 safety tests run on the phone; writes `~/.illuminati/capabilities.json` (fail closed). Copied to `/opt/illuminati/` by `Runtime.refresh()`.

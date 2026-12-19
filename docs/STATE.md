@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-19, v0.3.1: sign-in redaction, stall detection, private log.
+**Last update:** 2026-12-19, v0.4.0: in-app Phase 0 safety tests.
 
 ## Done
 
@@ -46,3 +46,5 @@ Claude-style layout: projects list → project page (councils, instructions, fil
 ## Phone
 
 Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle back to default.
+
+- v0.4.0: in-app safety tests (`assets/safety_tests.py`, tests in `backend/tests/test_safety_tests.py`). Results on the phone not yet recorded. Next after results: debate engine, then the Claude-style UI.

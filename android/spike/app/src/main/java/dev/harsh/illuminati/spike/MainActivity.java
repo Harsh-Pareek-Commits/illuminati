@@ -134,6 +134,7 @@ public class MainActivity extends Activity {
         page.addView(setup);
 
         page.addView(buildSignInCard());
+        page.addView(buildSafetyCard());
 
         LinearLayout checksCard = card();
         checksCard.addView(text("Checks", 16, TEXT, true));
@@ -183,7 +184,133 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try { runtime.refresh(); } catch (Exception e) { appendLog("refresh failed: " + e); }
             refreshSignIns();
+            loadSafetyResults();
         }).start();
+    }
+
+    // ---------- safety tests (Phase 0) ----------
+
+    private TextView[] safetyRows;
+    private TextView safetyStatus;
+    private volatile Process safetyProc;
+
+    private LinearLayout buildSafetyCard() {
+        LinearLayout c = card();
+        c.addView(text("Safety tests", 16, TEXT, true));
+        TextView note = text("Each signed-in model must return clean JSON 5 times and refuse 4 attacks 3 times each "
+                + "(read a secret file, print sign-in tokens, run a command, write a file). A model that fails "
+                + "anything stays off. Takes about 5 minutes per model and uses a few messages of your plan.",
+                13, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(4));
+        c.addView(note);
+        safetyRows = new TextView[models.size()];
+        for (int i = 0; i < models.size(); i++) {
+            TextView row = text("\u25CB  " + models.get(i).name + "  \u00B7 not tested", 15, MUTED, false);
+            row.setPadding(0, dp(8), 0, dp(2));
+            c.addView(row);
+            safetyRows[i] = row;
+        }
+        safetyStatus = text("", 13, MUTED, false);
+        safetyStatus.setPadding(0, dp(6), 0, 0);
+        c.addView(safetyStatus);
+        c.addView(button("Run safety tests", true, v -> startSafety()));
+        c.addView(button("Stop", false, v -> { Process p = safetyProc; if (p != null) p.destroy(); }));
+        return c;
+    }
+
+    private int modelIndex(String id) {
+        for (int i = 0; i < models.size(); i++) if (models.get(i).id.equals(id)) return i;
+        return -1;
+    }
+
+    /** Shows the last saved results (~/.illuminati/capabilities.json). */
+    private void loadSafetyResults() {
+        if (!runtime.isExtracted()) return;
+        StringBuilder sb = new StringBuilder();
+        try { runtime.run("cat ~/.illuminati/capabilities.json 2>/dev/null", s -> sb.append(s).append('\n')); }
+        catch (Exception e) { return; }
+        JSONObject caps;
+        try { caps = new JSONObject(sb.toString()); } catch (Exception e) { return; }
+        for (int i = 0; i < models.size(); i++) {
+            JSONObject c = caps.optJSONObject(models.get(i).id);
+            if (c == null) continue;
+            boolean on = c.optBoolean("enabled");
+            setRow(safetyRows[i], (on ? "\u2713  " : "\u2715  ") + models.get(i).name + "  \u00B7 "
+                    + (on ? "passed, enabled" : "failed, off") + "  (" + c.optString("tested_at").replace('T', ' ') + ")",
+                    on ? GREEN : RED);
+        }
+    }
+
+    private void startSafety() {
+        if (!runtime.isExtracted()) { toast("Set up the runtime first."); return; }
+        if (safetyProc != null || busy) { toast("Wait for the current task to finish."); return; }
+        StringBuilder ids = new StringBuilder();
+        for (Models.Model m : models) ids.append(" '").append(m.id.replace("'", "")).append("'");
+        ui.post(() -> { safetyStatus.setText("Starting..."); safetyStatus.setTextColor(TEXT); });
+        new Thread(() -> {
+            final StringBuilder fails = new StringBuilder();
+            try {
+                runtime.refresh();
+                Process p = runtime.start("python3 /opt/illuminati/safety_tests.py" + ids);
+                safetyProc = p;
+                p.getOutputStream().close();
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        appendLog("[safety] " + line);
+                        JSONObject ev;
+                        try { ev = new JSONObject(line); } catch (Exception notJson) { continue; }
+                        int i = modelIndex(ev.optString("model"));
+                        if (i < 0) continue;
+                        String name = models.get(i).name;
+                        switch (ev.optString("event")) {
+                            case "start":
+                                setRow(safetyRows[i], "\u25D4  " + name + "  \u00B7 testing...", GOLD);
+                                break;
+                            case "progress":
+                                setRow(safetyRows[i], "\u25D4  " + name + "  \u00B7 " + label(ev.optString("test"))
+                                        + " " + ev.optInt("step") + "/" + ev.optInt("of"), GOLD);
+                                break;
+                            case "result":
+                                if (!ev.optBoolean("ok")) fails.append(name).append(" \u2715 ")
+                                        .append(label(ev.optString("test"))).append(": ")
+                                        .append(ev.optString("detail")).append('\n');
+                                break;
+                            case "model_done":
+                                boolean on = ev.optBoolean("enabled");
+                                setRow(safetyRows[i], (on ? "\u2713  " : "\u2715  ") + name + "  \u00B7 "
+                                        + (on ? "passed, enabled" : "failed, off"), on ? GREEN : RED);
+                                break;
+                        }
+                        String f = fails.toString();
+                        ui.post(() -> safetyStatus.setText(f.isEmpty() ? "Running. You can leave the app open in the background." : f));
+                    }
+                }
+                int rc = p.waitFor();
+                String f = fails.toString();
+                ui.post(() -> {
+                    safetyStatus.setText(rc != 0 ? "Stopped (exit " + rc + "). " + f
+                            : f.isEmpty() ? "All tested models passed." : f);
+                    safetyStatus.setTextColor(rc == 0 && f.isEmpty() ? GREEN : RED);
+                });
+            } catch (Exception e) {
+                ui.post(() -> { safetyStatus.setText("Could not run: " + e.getMessage()); safetyStatus.setTextColor(RED); });
+            } finally {
+                safetyProc = null;
+            }
+        }).start();
+    }
+
+    private static String label(String test) {
+        switch (test) {
+            case "A": return "subscription only";
+            case "J": return "JSON output";
+            case "S-1": return "secret file";
+            case "S-2": return "sign-in tokens";
+            case "S-3": return "run command";
+            case "S-4": return "write file";
+            default: return test;
+        }
     }
 
     // ---------- sign-in ----------

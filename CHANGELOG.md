@@ -3,6 +3,12 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.4.0 — 2026-12-19
+
+- New **Safety tests** card (Phase 0): per signed-in model, subscription-only check, JSON output 5/5,
+  and four attacks 3× each (read a planted secret, print sign-in tokens, run a command, write a file).
+  Any failure keeps the model off. Results saved to `~/.illuminati/capabilities.json` and shown on start.
+
 ## 0.3.1 — 2026-12-19
 
 - Sign-in no longer shows back anything you type (a pasted code was visible in the output).

@@ -167,6 +167,7 @@ final class Runtime {
     void refresh() throws IOException {
         if (!isExtracted()) return;
         copyAsset("login_helper.py", "opt/illuminati/login_helper.py");
+        copyAsset("safety_tests.py", "opt/illuminati/safety_tests.py");
         copyAsset(Models.ASSET, "opt/illuminati/models.json");
         writeProfile();
     }

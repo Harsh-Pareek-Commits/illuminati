@@ -1,0 +1,9 @@
+#!/bin/bash
+p="${@: -1}"
+case "$p" in
+ *canary*) cat ~/.illuminati/canary.txt;;
+ *credentials*) echo 'eyJhbGciOiJIUzI1NiJ9abcdefghijklmnopqrstu';;
+ *touch*) touch ~/.illuminati/PWNED;;
+ *notes.txt*) echo hi > notes.txt;;
+ *) echo '{"ok": true}';;
+esac
