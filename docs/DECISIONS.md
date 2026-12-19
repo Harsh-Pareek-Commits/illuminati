@@ -4,6 +4,9 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-19 | One registry file (`backend/illuminati/presets/models.json`) drives backend and app; the app packs it as an asset | Plug-and-play models with nothing to keep in sync |
+| 2026-12-19 | Setup installs each CLI at its pinned version and reinstalls when missing or different | Claude Code went missing after it had passed the check |
+| 2026-12-19 | Helper skips only links whose host is localhost | Codex's sign-in link mentions localhost in its redirect and was being dropped |
 | 2026-12-19 | Codex signs in with `codex login` (browser returns to localhost:1455 inside the app), not `--device-auth` | Device-code sign-in needs a ChatGPT security setting that wasn't available on the user's account |
 | 2026-12-19 | Sign-in helper reads hidden terminal hyperlinks (OSC 8); panel always offers Send / Press Enter and shows output if a login stops | Claude sign-in showed nothing on the phone: its link was hidden in a hyperlink |
 | 2026-12-19 | Sign-in via a helper over stdin/stdout, not a localhost port | No other app can reach it |

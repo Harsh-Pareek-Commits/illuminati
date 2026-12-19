@@ -27,10 +27,12 @@ Updated in the same commit as any change that moves the project. Keep it under o
 
 Claude-style layout: projects list → project page (councils, instructions, files) → council as a chat thread with one bubble colour per agent and a composer. Illuminati's own look. **Settings → Models** holds every model change: add, remove, enable/disable, test sign-in, default roles per task type.
 
-## Sign-in on phone (build #11)
+## Sign-in on phone (builds #11-12)
 
 - Codex: device-code route blocked by a ChatGPT security setting; switched to browser sign-in.
-- Claude: panel stayed on "Starting"; likely its link was an OSC 8 hyperlink the helper stripped. Fixed; unconfirmed.
+- Codex ✓ and Gemini ✓ signed in.
+- Claude: build #12 failed with `claude` not found; it worked at version check, so it likely moved (e.g. to ~/.local/bin). Fix: search ~/.local/bin, pinned reinstall on setup, clear message.
+- App is now registry-driven: models, installs, checks and sign-in all from `models.json`.
 
 ## Open problems
 

@@ -42,6 +42,10 @@ android {
         // The base image is already compressed.
         noCompress 'gz'
     }
+    sourceSets {
+        // The model registry is shared with the backend: one file, no copy to drift.
+        main.assets.srcDirs += ['../../../backend/illuminati/presets']
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

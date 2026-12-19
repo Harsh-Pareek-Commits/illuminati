@@ -35,7 +35,16 @@ class ModelEntry:
     login_command: list[str]           # interactive sign-in, driven by the app's sign-in screen
     login_check: list[str]             # exit 0 = signed in
     cost: CostType = "subscription"
+    account: str = ""                  # shown on the sign-in row, e.g. "ChatGPT account"
+    version: str = ""                  # pinned, known-good version (install uses it)
     focus: str = ""                    # one line used in the role prompt
+    # Sign-in behaviour, all data (the helper has no model-specific code):
+    login_env: dict[str, str] = field(default_factory=dict)  # extra env for the login
+    login_prepare: str = ""            # shell run before the login
+    login_quit: str = ""               # typed once signed in, for CLIs that stay open
+    login_token_pattern: str = ""      # regex of a token the login prints (saved, never shown)
+    login_token_file: str = ""         # where that token is saved, 0600
+    token_env: str = ""                # env var the shell profile exports the token as
     effort_args: dict[str, list[str]] = field(default_factory=dict)  # "low"/"medium"/"high" -> extra args
     auth_error_patterns: list[str] = field(default_factory=list)
     quota_error_patterns: list[str] = field(default_factory=list)

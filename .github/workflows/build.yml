@@ -3,9 +3,9 @@ name: build
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/build.yml"]
+    paths: ["android/**", "backend/illuminati/presets/**", ".github/workflows/build.yml"]
   pull_request:
-    paths: ["android/**", ".github/workflows/build.yml"]
+    paths: ["android/**", "backend/illuminati/presets/**", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:

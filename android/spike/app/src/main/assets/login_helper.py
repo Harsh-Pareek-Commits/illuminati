@@ -1,14 +1,19 @@
 """Sign-in helper. Runs inside the app's Debian runtime, standard library only.
 
-Usage: python3 login_helper.py <claude|codex|gemini>
-Runs that CLI's own login in a hidden pseudo-terminal and talks to the app over
-stdin/stdout (no network port). Writes one JSON object per line:
+Usage: python3 login_helper.py <model id>
+Everything about a model comes from /opt/illuminati/models.json (the registry):
+login_command, login_check, login_env, login_prepare, login_quit,
+login_token_pattern / login_token_file. No model-specific code here.
+
+Runs the login in a hidden pseudo-terminal and talks to the app over stdin/stdout
+(no network port). One JSON object per line:
   {"event": "url", "url": "..."}          open this in the browser
   {"event": "code", "code": "ABCD-1234"}  show this device code
   {"event": "needs_code"}                 ask the user to paste the code from the browser
   {"event": "tail", "text": "..."}        last output, secrets hidden (for diagnosis)
   {"event": "done"} / {"event": "failed", "message": "..."}
-A line on stdin is typed into the login (the pasted code). Credentials are never printed.
+A line on stdin is typed into the login; an empty line presses Enter.
+Credentials are never printed.
 """
 import fcntl
 import json
@@ -16,28 +21,23 @@ import os
 import pty
 import re
 import select
+import shutil
 import struct
 import subprocess
 import sys
 import termios
 import time
+from urllib.parse import urlparse
 
+REGISTRY = os.environ.get("ILLUMINATI_REGISTRY", "/opt/illuminati/models.json")
 HOME = os.path.expanduser("~")
-CLAUDE_TOKEN = os.path.join(HOME, ".config/illuminati/claude_token")
+EXTRA_PATH = [os.path.join(HOME, ".local/bin"), "/usr/local/bin", "/usr/bin", "/bin"]
 TIMEOUT_S = 600
 
-COMMANDS = {
-    "claude": ["claude", "setup-token"],
-    # Browser sign-in: the browser returns to Codex's own listener on this phone (localhost:1455).
-    # No ChatGPT "device code" setting needed.
-    "codex": ["codex", "login"],
-    "gemini": ["gemini"],
-}
 ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>]|\r")
 URL = re.compile(r"https://[^\s\"'<>\x1b\x07]+")
 OSC8 = re.compile(r"\x1b\]8;[^;]*;(https://[^\x07\x1b]+)(?:\x07|\x1b\\)")
 DEVICE_CODE = re.compile(r"\b[A-Z0-9]{4,5}-[A-Z0-9]{4,5}\b")
-CLAUDE_OAUTH = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]{20,}")
 SECRET = re.compile(r"sk-ant-[0-9A-Za-z_\-]+|eyJ[0-9A-Za-z_\-.]{20,}|ya29\.[0-9A-Za-z_\-.]+|1//[0-9A-Za-z_\-]{20,}")
 CODE_PROMPT = re.compile(r"(paste|enter).{0,40}code|authorization code", re.IGNORECASE)
 
@@ -47,54 +47,71 @@ def emit(**obj):
     sys.stdout.flush()
 
 
-def signed_in(cli):
-    if cli == "claude":
-        return os.path.exists(CLAUDE_TOKEN) and os.path.getsize(CLAUDE_TOKEN) > 0
-    if cli == "codex":
-        r = subprocess.run(["codex", "login", "status"], capture_output=True, text=True)
-        return "chatgpt" in (r.stdout + r.stderr).lower()
-    return os.path.exists(os.path.join(HOME, ".gemini/oauth_creds.json"))
+def load_entry(model_id):
+    with open(REGISTRY, encoding="utf-8") as f:
+        for m in json.load(f)["models"]:
+            if m["id"] == model_id:
+                return m
+    return None
 
 
-def save_claude_token(token):
-    os.makedirs(os.path.dirname(CLAUDE_TOKEN), mode=0o700, exist_ok=True)
-    fd = os.open(CLAUDE_TOKEN, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+def signed_in(entry, env):
+    check = entry.get("login_check") or []
+    if not check:
+        return False
+    return subprocess.run(check, env=env, cwd=HOME, capture_output=True).returncode == 0
+
+
+def save_token(path, token):
+    path = os.path.expanduser(path)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(token)
 
 
-def prepare_gemini():
-    path = os.path.join(HOME, ".gemini/settings.json")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except Exception:
-        data = {}
-    data.setdefault("security", {}).setdefault("auth", {})["selectedType"] = "oauth-personal"
-    data.setdefault("general", {})["disableAutoUpdate"] = True
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2)
-
-
-def main(cli):
-    if cli not in COMMANDS:
-        emit(event="failed", message=f"unknown model {cli}")
+def main(model_id):
+    entry = load_entry(model_id)
+    if not entry:
+        emit(event="failed", message=f"no model '{model_id}' in the registry")
         return 2
-    if cli == "gemini":
-        prepare_gemini()
-    env = dict(os.environ, NO_BROWSER="true", BROWSER="echo", TERM="xterm-256color", COLUMNS="1000")
+    env = dict(os.environ, BROWSER="echo", TERM="xterm-256color", COLUMNS="1000")
+    env["PATH"] = ":".join(EXTRA_PATH + [env.get("PATH", "")])
+    env.update(entry.get("login_env") or {})
+    argv = list(entry["login_command"])
+    exe = shutil.which(argv[0], path=env["PATH"])
+    if not exe:
+        emit(event="failed", message=f"{entry['name']} isn't installed. Tap 'Set up runtime' to repair it")
+        return 1
+    argv[0] = exe
+    if entry.get("login_prepare"):
+        subprocess.run(["sh", "-c", entry["login_prepare"]], env=env, cwd=HOME)
+    token_re = re.compile(entry["login_token_pattern"]) if entry.get("login_token_pattern") else None
+
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 1000, 0, 0))  # wide: no URL wrapping
-    proc = subprocess.Popen(COMMANDS[cli], stdin=slave, stdout=slave, stderr=slave, env=env, cwd=HOME,
+    proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, env=env, cwd=HOME,
                             close_fds=True, start_new_session=True)
     os.close(slave)
 
-    buf, sent_url, sent_code, asked, last_tail = "", "", "", False, 0.0
-    raw_buf = ""  # undecorated output, to find hidden terminal hyperlinks (OSC 8) even across reads
-    start = time.time()
-    quit_sent_at = None
+    state = {"buf": "", "raw": ""}
+    sent_url, sent_code, asked, last_tail = "", "", False, 0.0
+    start, quit_sent_at = time.time(), None
     inputs = [master, sys.stdin]
+
+    def take(data):
+        raw = data.decode("utf-8", "replace")
+        state["raw"] = (state["raw"] + raw)[-30000:]
+        state["buf"] = (state["buf"] + ANSI.sub("", raw))[-30000:]
+
+    def capture_token():
+        if token_re:
+            m = token_re.search(state["buf"])
+            if m:
+                save_token(entry["login_token_file"], m.group(0))
+                state["buf"] = token_re.sub("[saved]", state["buf"])
+                state["raw"] = token_re.sub("[saved]", state["raw"])
+
     while True:
         if time.time() - start > TIMEOUT_S:
             proc.kill()
@@ -107,46 +124,41 @@ def main(cli):
             except OSError:
                 data = b""
             if data:
-                raw = data.decode("utf-8", "replace")
-                raw_buf = (raw_buf + raw)[-30000:]
-                buf = (buf + ANSI.sub("", raw))[-30000:]
+                take(data)
         if sys.stdin in ready:
             line = sys.stdin.readline()
             if line == "":          # the app closed its side: stop listening, don't spin
                 inputs = [master]
-            else:  # an empty line from the app means "press Enter"
+            else:                   # an empty line means "press Enter"
                 os.write(master, (line.strip() + "\r").encode())
 
-        if cli == "claude":
-            m = CLAUDE_OAUTH.search(buf)
-            if m:
-                save_claude_token(m.group(0))
-                buf = CLAUDE_OAUTH.sub("[saved]", buf)
-        urls = [u for u in OSC8.findall(raw_buf) + URL.findall(buf) if "localhost" not in u]
+        capture_token()
+        buf = state["buf"]
+        urls = [u for u in OSC8.findall(state["raw"]) + URL.findall(buf)
+                if urlparse(u).hostname not in ("localhost", "127.0.0.1")]  # skip only links that point at the phone
         if urls and urls[-1] != sent_url:
             sent_url = urls[-1]
             emit(event="url", url=sent_url)
-        if cli == "codex":
-            codes = DEVICE_CODE.findall(buf)
-            if codes and codes[-1] != sent_code:
-                sent_code = codes[-1]
-                emit(event="code", code=sent_code)
-        if cli in ("claude", "gemini") and sent_url and not asked and CODE_PROMPT.search(buf):
+        codes = DEVICE_CODE.findall(buf)
+        if codes and codes[-1] != sent_code:
+            sent_code = codes[-1]
+            emit(event="code", code=sent_code)
+        if sent_url and not asked and CODE_PROMPT.search(buf):
             asked = True
             emit(event="needs_code")
         if time.time() - last_tail > 2:
             last_tail = time.time()
             emit(event="tail", text=SECRET.sub("[hidden]", buf[-300:]))
 
-        # Gemini stays in its chat screen after signing in: leave it once the credentials exist.
-        if cli == "gemini" and quit_sent_at is None and signed_in("gemini"):
-            os.write(master, b"/quit\r")
+        # Some CLIs stay open after signing in: type their quit command once signed in.
+        if entry.get("login_quit") and quit_sent_at is None and signed_in(entry, env):
+            os.write(master, (entry["login_quit"] + "\r").encode())
             quit_sent_at = time.time()
         if quit_sent_at and time.time() - quit_sent_at > 4 and proc.poll() is None:
             proc.terminate()
 
         if proc.poll() is not None:
-            # Read whatever the login printed just before exiting (the Claude token comes last).
+            # Read whatever the login printed just before exiting (a token often comes last).
             while True:
                 r, _, _ = select.select([master], [], [], 0.3)
                 if not r:
@@ -157,16 +169,12 @@ def main(cli):
                     break
                 if not data:
                     break
-                buf = (buf + ANSI.sub("", data.decode("utf-8", "replace")))[-30000:]
-            if cli == "claude":
-                m = CLAUDE_OAUTH.search(buf)
-                if m:
-                    save_claude_token(m.group(0))
-                    buf = CLAUDE_OAUTH.sub("[saved]", buf)
-            if signed_in(cli):
+                take(data)
+            capture_token()
+            if signed_in(entry, env):
                 emit(event="done")
                 return 0
-            emit(event="tail", text=SECRET.sub("[hidden]", buf[-600:]))
+            emit(event="tail", text=SECRET.sub("[hidden]", state["buf"][-600:]))
             emit(event="failed", message=f"login ended (exit {proc.returncode}) without signing in")
             return 1
 

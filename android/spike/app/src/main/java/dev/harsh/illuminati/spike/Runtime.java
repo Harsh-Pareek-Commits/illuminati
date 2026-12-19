@@ -152,7 +152,7 @@ final class Runtime {
         cmd.add("USER=root");
         cmd.add("TERM=xterm-256color");
         cmd.add("TMPDIR=/tmp");
-        cmd.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+        cmd.add("PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
         cmd.add("/bin/bash"); cmd.add("-lc"); cmd.add(command);
 
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
@@ -166,25 +166,39 @@ final class Runtime {
     /** Runs on every app start: keeps the helper and the shell settings current in an existing runtime. */
     void refresh() throws IOException {
         if (!isExtracted()) return;
-        File helper = new File(rootfs, "opt/illuminati/login_helper.py");
-        helper.getParentFile().mkdirs();
-        try (InputStream in = ctx.getAssets().open("login_helper.py");
-             OutputStream out = new FileOutputStream(helper)) {
-            byte[] b = new byte[8192];
-            int n;
-            while ((n = in.read(b)) > 0) out.write(b, 0, n);
-        }
+        copyAsset("login_helper.py", "opt/illuminati/login_helper.py");
+        copyAsset(Models.ASSET, "opt/illuminati/models.json");
         writeProfile();
     }
 
+    private void copyAsset(String asset, String rel) throws IOException {
+        File out = new File(rootfs, rel);
+        out.getParentFile().mkdirs();
+        try (InputStream in = ctx.getAssets().open(asset); OutputStream os = new FileOutputStream(out)) {
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) os.write(b, 0, n);
+        }
+    }
+
+    /** Shell profile: common settings plus, from the registry, each saved sign-in token as its env var. */
     private void writeProfile() throws IOException {
-        write("etc/profile.d/illuminati.sh",
-                "export LANG=C.UTF-8\n"
-                + "export DISABLE_AUTOUPDATER=1\n"           // Claude Code: no self-update
-                + "export NO_UPDATE_NOTIFIER=1\n"
-                + "if [ -s \"$HOME/.config/illuminati/claude_token\" ]; then\n"
-                + "  export CLAUDE_CODE_OAUTH_TOKEN=\"$(cat \"$HOME/.config/illuminati/claude_token\")\"\n"
-                + "fi\n");
+        StringBuilder sb = new StringBuilder()
+                .append("export LANG=C.UTF-8\n")
+                .append("export DISABLE_AUTOUPDATER=1\n")   // Claude Code: no self-update
+                .append("export NO_UPDATE_NOTIFIER=1\n")
+                .append("export PATH=\"$HOME/.local/bin:$PATH\"\n");
+        try {
+            for (Models.Model m : Models.load(ctx)) {
+                if (m.tokenFile.isEmpty() || m.tokenEnv.isEmpty()) continue;
+                String f = m.tokenFile.replace("~", "$HOME");
+                sb.append("if [ -s \"").append(f).append("\" ]; then export ").append(m.tokenEnv)
+                  .append("=\"$(cat \"").append(f).append("\")\"; fi\n");
+            }
+        } catch (Exception e) {
+            throw new IOException("model registry unreadable: " + e.getMessage(), e);
+        }
+        write("etc/profile.d/illuminati.sh", sb.toString());
     }
 
     long sizeBytes() {

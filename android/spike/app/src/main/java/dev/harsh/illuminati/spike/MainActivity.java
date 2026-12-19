@@ -33,47 +33,29 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 
 /**
  * Runtime spike: proves a self-contained APK can host Node, Python and the three CLIs.
- * Logic: STEPS run once in order, CHECKS confirm each tool. UI only shows their state.
+ * Logic: setup steps and checks are built from the model registry; the UI only shows their state.
  */
 public class MainActivity extends Activity {
 
-    /** Setup steps: {label, command}. A null command means "unpack the base". */
-    private static final String[][] STEPS = {
+    /** Base setup shared by every model: {label, command}. A null command means "unpack the base". */
+    private static final String[][] BASE_STEPS = {
             {"Unpack Debian base", null},
             {"System packages", "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "
                     + "--no-install-recommends ca-certificates curl git python3 python3-venv procps xz-utils"},
             {"Node.js 22", "node -v 2>/dev/null | grep -q '^v22' || "
                     + "(curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && "
                     + "DEBIAN_FRONTEND=noninteractive apt-get install -y -q nodejs)"},
-            {"Claude Code", "npm install -g --no-fund --no-audit @anthropic-ai/claude-code"},
-            {"Codex CLI", "npm install -g --no-fund --no-audit @openai/codex && mkdir -p ~/.codex && "
-                    + "(grep -q check_for_update_on_startup ~/.codex/config.toml 2>/dev/null || "
-                    + "echo 'check_for_update_on_startup = false' >> ~/.codex/config.toml)"},
-            {"Gemini CLI", "(npm install -g --no-fund --no-audit @google/gemini-cli || "
-                    + "npm install -g --no-fund --no-audit --ignore-scripts @google/gemini-cli) && mkdir -p ~/.gemini && "
-                    + "([ -s ~/.gemini/settings.json ] || echo '{\"general\":{\"disableAutoUpdate\":true}}' > ~/.gemini/settings.json)"},
     };
 
-    /** Checks run after setup: {label, command}. Pass = exit code 0. */
-    private static final String[][] CHECKS = {
-            {"Python", "python3 --version"},
-            {"Node.js", "node -v"},
-            {"Claude Code", "claude --version"},
-            {"Codex CLI", "codex --version"},
-            {"Gemini CLI", "gemini --version"},
-            {"Internet from runtime", "curl -sI https://registry.npmjs.org | head -1"},
-    };
-
-    /** Sign-in: {id, name shown, account, signed-in check}. */
-    private static final String[][] MODELS = {
-            {"claude", "Claude Code", "Claude subscription", "[ -s ~/.config/illuminati/claude_token ]"},
-            {"codex", "Codex CLI", "ChatGPT account", "codex login status 2>&1 | grep -qi chatgpt"},
-            {"gemini", "Gemini CLI", "Google account", "test -s ~/.gemini/oauth_creds.json"},
-    };
+    /** Built from the model registry at start: no model is named in this file. */
+    private String[][] steps, checks;
+    private List<Models.Model> models = new ArrayList<>();
 
     // Palette
     private static final int BG = Color.parseColor("#0E0F13");
@@ -113,6 +95,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         runtime = new Runtime(this);
+        buildPlan();
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
 
@@ -144,19 +127,19 @@ public class MainActivity extends Activity {
 
         LinearLayout setup = card();
         setup.addView(text("Setup", 16, TEXT, true));
-        stepRows = rows(setup, STEPS);
+        stepRows = rows(setup, steps);
         setup.addView(button("Set up runtime", true, v -> startSetup()));
         page.addView(setup);
 
         page.addView(buildSignInCard());
 
-        LinearLayout checks = card();
-        checks.addView(text("Checks", 16, TEXT, true));
-        checkRows = rows(checks, CHECKS);
-        checks.addView(button("Run checks", false, v -> startChecks()));
+        LinearLayout checksCard = card();
+        checksCard.addView(text("Checks", 16, TEXT, true));
+        checkRows = rows(checksCard, checks);
+        checksCard.addView(button("Run checks", false, v -> startChecks()));
         footer = text("", 13, MUTED, false);
-        checks.addView(footer);
-        page.addView(checks);
+        checksCard.addView(footer);
+        page.addView(checksCard);
 
         LinearLayout tools = card();
         tools.addView(text("Diagnostics", 16, TEXT, true));
@@ -210,14 +193,14 @@ public class MainActivity extends Activity {
                 13, MUTED, false);
         note.setPadding(0, dp(4), 0, dp(4));
         c.addView(note);
-        signRows = new TextView[MODELS.length];
-        for (int i = 0; i < MODELS.length; i++) {
-            final String[] m = MODELS[i];
-            TextView row = text("\u25CB  " + m[1] + "  \u00B7 " + m[2], 15, MUTED, false);
+        signRows = new TextView[models.size()];
+        for (int i = 0; i < models.size(); i++) {
+            final Models.Model m = models.get(i);
+            TextView row = text("\u25CB  " + m.name + "  \u00B7 " + m.account, 15, MUTED, false);
             row.setPadding(0, dp(10), 0, dp(2));
             c.addView(row);
             signRows[i] = row;
-            c.addView(button("Sign in to " + m[1], false, v -> startSignIn(m)));
+            c.addView(button("Sign in to " + m.name, false, v -> startSignIn(m)));
         }
 
         signPanel = new LinearLayout(this);
@@ -272,23 +255,22 @@ public class MainActivity extends Activity {
 
     private void refreshSignIns() {
         if (!runtime.isExtracted()) return;
-        for (int i = 0; i < MODELS.length; i++) {
-            final int k = i;
+        for (int i = 0; i < models.size(); i++) {
+            Models.Model m = models.get(i);
             boolean ok;
-            try { ok = runtime.run(MODELS[i][3], s -> { }) == 0; } catch (Exception e) { ok = false; }
-            final boolean signed = ok;
-            setRow(signRows[k], (signed ? "\u2713  " : "\u25CB  ") + MODELS[k][1] + "  \u00B7 "
-                    + (signed ? "signed in" : MODELS[k][2]), signed ? GREEN : MUTED);
+            try { ok = runtime.run(m.loginCheckShell, s -> { }) == 0; } catch (Exception e) { ok = false; }
+            setRow(signRows[i], (ok ? "\u2713  " : "\u25CB  ") + m.name + "  \u00B7 "
+                    + (ok ? "signed in" : m.account), ok ? GREEN : MUTED);
         }
     }
 
-    private void startSignIn(String[] m) {
+    private void startSignIn(Models.Model m) {
         if (!runtime.isExtracted()) { toast("Set up the runtime first."); return; }
         if (signProc != null) { toast("Finish or cancel the current sign-in first."); return; }
         signUrl = "";
         ui.post(() -> {
             signPanel.setVisibility(View.VISIBLE);
-            signStatus.setText("Starting " + m[1] + " sign-in...");
+            signStatus.setText("Starting " + m.name + " sign-in...");
             signStatus.setTextColor(TEXT);
             openLink.setVisibility(View.GONE);
             signCode.setVisibility(View.GONE);
@@ -302,7 +284,7 @@ public class MainActivity extends Activity {
         synchronized (signRaw) { signRaw.clear(); }
         new Thread(() -> {
             try {
-                Process p = runtime.start("python3 /opt/illuminati/login_helper.py " + m[0]);
+                Process p = runtime.start("python3 /opt/illuminati/login_helper.py '" + m.id.replace("'", "") + "'");
                 signProc = p;
                 signInput = p.getOutputStream();
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
@@ -327,7 +309,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void handleSignEvent(String[] m, String line) {
+    private void handleSignEvent(Models.Model m, String line) {
         JSONObject ev;
         try {
             ev = new JSONObject(line);
@@ -341,7 +323,7 @@ public class MainActivity extends Activity {
         switch (ev.optString("event")) {
             case "url":
                 signUrl = ev.optString("url");
-                setSign("Tap below and sign in with your " + m[2] + ". If the page shows a code, paste it here; "
+                setSign("Tap below and sign in with your " + m.account + ". If the page shows a code, paste it here; "
                         + "otherwise this screen finishes on its own.", TEXT);
                 ui.post(() -> openLink.setVisibility(View.VISIBLE));
                 break;
@@ -364,7 +346,7 @@ public class MainActivity extends Activity {
                 break;
             case "done":
                 signFinished = true;
-                setSign("\u2713 " + m[1] + " signed in.", GREEN);
+                setSign("\u2713 " + m.name + " signed in.", GREEN);
                 ui.post(() -> {
                     openLink.setVisibility(View.GONE);
                     codeInput.setVisibility(View.GONE);
@@ -425,6 +407,30 @@ public class MainActivity extends Activity {
 
     private void toast(String s) {
         ui.post(() -> Toast.makeText(this, s, Toast.LENGTH_SHORT).show());
+    }
+
+    /** Setup = base steps + one install per model (pinned version); checks = tools + each model's version. */
+    private void buildPlan() {
+        try {
+            models = Models.load(this);
+        } catch (Exception e) {
+            models = new ArrayList<>();
+            appendLog("Model registry unreadable: " + e);
+        }
+        List<String[]> st = new ArrayList<>(java.util.Arrays.asList(BASE_STEPS));
+        List<String[]> ch = new ArrayList<>();
+        ch.add(new String[]{"Python", "python3 --version"});
+        ch.add(new String[]{"Node.js", "node -v"});
+        for (Models.Model m : models) {
+            String label = m.name + (m.version.isEmpty() ? "" : " " + m.version);
+            // Reinstall only when missing or not the pinned version: repairs a CLI that moved or changed.
+            String have = m.version.isEmpty() ? "false" : "(" + m.versionShell + ") 2>/dev/null | grep -qF '" + m.version + "'";
+            st.add(new String[]{label, have + " || (" + m.install + ")"});
+            ch.add(new String[]{m.name, m.versionShell});
+        }
+        ch.add(new String[]{"Internet from runtime", "curl -sI https://registry.npmjs.org | head -1"});
+        steps = st.toArray(new String[0][]);
+        checks = ch.toArray(new String[0][]);
     }
 
     @Override
@@ -513,8 +519,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             long all = SystemClock.elapsedRealtime();
             boolean ok = true;
-            for (int i = 0; i < STEPS.length; i++) {
-                String[] step = STEPS[i];
+            for (int i = 0; i < steps.length; i++) {
+                String[] step = steps[i];
                 setRow(stepRows[i], "\u25D4  " + step[0] + "  \u00B7 running", GOLD);
                 long t = SystemClock.elapsedRealtime();
                 appendLog("\n=== " + step[0]);
@@ -551,8 +557,8 @@ public class MainActivity extends Activity {
     private void checks() {
         if (!runtime.isExtracted()) { setStatus("Set up the runtime first.", MUTED); return; }
         int passed = 0;
-        for (int i = 0; i < CHECKS.length; i++) {
-            String[] c = CHECKS[i];
+        for (int i = 0; i < checks.length; i++) {
+            String[] c = checks[i];
             setRow(checkRows[i], "\u25D4  " + c[0] + "  \u00B7 checking", GOLD);
             long t = SystemClock.elapsedRealtime();
             StringBuilder out = new StringBuilder();
@@ -570,8 +576,8 @@ public class MainActivity extends Activity {
                     rc == 0 ? GREEN : RED);
         }
         final int p = passed;
-        ui.post(() -> footer.setText(p + " of " + CHECKS.length + " checks passed"));
-        if (p == CHECKS.length) setStatus("All checks passed. The runtime works on this phone.", GREEN);
+        ui.post(() -> footer.setText(p + " of " + checks.length + " checks passed"));
+        if (p == checks.length) setStatus("All checks passed. The runtime works on this phone.", GREEN);
     }
 
     private void runOne(String command) {

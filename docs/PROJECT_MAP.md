@@ -27,11 +27,12 @@ One line per file that matters. Read this before opening any code; open a file o
 | Path | What |
 | --- | --- |
 | `fetch-runtime.sh` | CI only: pulls proot, loader, libtalloc, libandroid-shmem (Termux repo, arm64) into `jniLibs`, patches lib names, fails if any library need is unmet; exports `debian:bookworm-slim` arm64 into `assets` |
-| `app/build.gradle` | targetSdk 28 (needed to run binaries from app storage), arm64 only, fixed debug key, commons-compress |
+| `app/build.gradle` | targetSdk 28 (needed to run binaries from app storage), arm64 only, fixed debug key, commons-compress; packs `backend/illuminati/presets/models.json` as an asset |
 | `app/src/main/AndroidManifest.xml` | INTERNET, WAKE_LOCK, battery-exemption permission; `extractNativeLibs=true` |
 | `.../spike/Runtime.java` | Embedded runtime: unpack base (`extract`), DNS/apt/fake-/proc config, `run(cmd)` / `start(cmd)` via proot, `refresh()` copies the sign-in helper and shell profile on each launch |
-| `app/src/main/assets/login_helper.py` | Sign-in helper (in runtime, stdlib): runs a CLI's login in a hidden pty, talks JSON lines over stdin/stdout (no port), saves Claude's token 0600, hides secrets |
-| `.../spike/MainActivity.java` | Spike UI (dark cards): battery, setup rows (`STEPS`), sign-in card (`MODELS`: status, open link, device code, paste box), checks (`CHECKS`), diagnostics, log |
+| `app/src/main/assets/login_helper.py` | Generic sign-in helper (in runtime, stdlib): runs any registry entry's login in a hidden pty, JSON lines over stdin/stdout (no port), saves tokens 0600, hides secrets. No model-specific code |
+| `.../spike/Models.java` | Loads the model registry asset; quotes argv into shell commands |
+| `.../spike/MainActivity.java` | Spike UI (dark cards). `buildPlan()` makes setup steps (base + one pinned install per model) and checks from the registry; sign-in rows per model; diagnostics; log. Names no model |
 | `app/src/main/res/` | Launcher icon (eye in triangle, adaptive), colours |
 | `spike-debug.keystore` | Debug signing key (spike only, password `android`) |
 
@@ -47,7 +48,7 @@ One line per file that matters. Read this before opening any code; open a file o
 | `illuminati/agents/mock.py` | `MockAdapter`: replays recorded responses and errors |
 | `illuminati/agents/cli.py` | `CliAdapter`: runs any registry entry's CLI; effort args; classifies errors from the entry's own patterns |
 | `illuminati/registry.py` | Plug-and-play models: `ModelEntry`, `Capabilities` (from test results, `None` = untested), `Registry` (add/remove/enable/disable, `record_test`), `RoleSettings` (task type < project < council), `check_roles` |
-| `illuminati/presets/models.json` | Starting entries for Claude, Codex, Gemini; all disabled until tested |
+| `illuminati/presets/models.json` | **The model registry, shared by backend and app.** Pinned versions, install, login (command, check, env, prepare, quit, token pattern/file/env), error patterns. Add a model here; no code change |
 | `tests/` | 37 tests, zero model calls (mocks and a fake runner); `fixtures/` holds recorded responses |
 
 ## phase0/ (superseded Termux route, reference only)
