@@ -1,0 +1,49 @@
+# Project map
+
+One line per file that matters. Read this before opening any code; open a file only when this map and `docs/STATE.md` don't answer the question.
+
+## Top level
+
+| Path | What |
+| --- | --- |
+| `AGENTS.md` | Rules for every agent and contributor (read order, scope, security, PRs) |
+| `CLAUDE.md` | Points to AGENTS.md |
+| `README.md` | What Illuminati is, layout, how to run tests |
+| `.github/workflows/build.yml` | CI: backend tests; builds the spike APK; publishes it to the `apk` branch and the `latest-build` release |
+
+## docs/
+
+| Path | What |
+| --- | --- |
+| `docs/PROJECT_MAP.md` | This file |
+| `docs/STATE.md` | Current phase, done, next, open problems. **Read second.** |
+| `docs/DECISIONS.md` | Dated decisions with one-line reasons |
+| `docs/ARCHITECTURE.md` | Summary of the frozen architecture + link to the full Claude Doc |
+| `docs/VERSIONS.md` | Known-good CLI/runtime versions, upgrade and rollback |
+
+## android/spike/ (runtime spike APK)
+
+| Path | What |
+| --- | --- |
+| `fetch-runtime.sh` | CI only: pulls proot, loader, libtalloc (Termux repo, arm64) into `jniLibs`, patches lib names; exports `debian:bookworm-slim` arm64 into `assets` |
+| `app/build.gradle` | targetSdk 28 (needed to run binaries from app storage), arm64 only, fixed debug key, commons-compress |
+| `app/src/main/AndroidManifest.xml` | INTERNET, WAKE_LOCK, battery-exemption permission; `extractNativeLibs=true` |
+| `.../spike/Runtime.java` | Embedded runtime: unpack base (`extract`), DNS/apt/fake-/proc config, `run(cmd)` via proot, storage size |
+| `.../spike/MainActivity.java` | Spike UI: battery dialog, setup steps (`STEPS`), checks (`CHECKS`), command box, log |
+| `spike-debug.keystore` | Debug signing key (spike only, password `android`) |
+
+## backend/ (Python, tested with mocks only)
+
+| Path | What |
+| --- | --- |
+| `illuminati/states.py` | `RunState`: 5 Paused, 5 Finished; `writes_final_pack` |
+| `illuminati/budget.py` | Modes, call budgets (6/12/18 software, 5/10/16 other), retry and token caps |
+| `illuminati/models.py` | Pydantic `ReviewResponse` (strict, no extra fields) |
+| `illuminati/validator.py` | `extract_single_json` (exactly one object), `check_state` (run/round/agent/version/IDs), `parse_review` |
+| `illuminati/agents/base.py` | `AgentAdapter` protocol, `AgentResult`, `ErrorKind` (auth/quota/network/timeout/other) |
+| `illuminati/agents/mock.py` | `MockAdapter`: replays recorded responses and errors |
+| `tests/` | 23 tests, zero model calls; `fixtures/` holds recorded responses |
+
+## phase0/ (superseded Termux route, reference only)
+
+Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move into the spike.

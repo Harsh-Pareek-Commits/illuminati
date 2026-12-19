@@ -2,6 +2,15 @@
 
 These rules apply to every change in this repo, by a person, Claude Code, Codex or any other agent.
 
+## Read order (saves tokens)
+
+1. `docs/STATE.md`: where the project is and what's next.
+2. `docs/PROJECT_MAP.md`: what each file does, one line each.
+3. `docs/DECISIONS.md`: only if a choice looks odd.
+4. Code: open only the files the task needs, found through the map. Don't scan folders or read whole files to orient.
+
+Keep the memory files current: any commit that changes behavior, adds or moves a file, or finishes a step updates `STATE.md` and `PROJECT_MAP.md` (and `DECISIONS.md` for a non-obvious choice) in the same commit. Keep them short: one line per file, one screen for state.
+
 ## Architecture
 
 - The architecture is **frozen** (19 Dec 2026), with one approved revision the same day: a self-contained runtime inside the APK, no Termux, backend reachable only through a Unix socket in app-private storage. Do not redesign approved components or start another architecture review round.

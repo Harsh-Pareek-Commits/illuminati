@@ -1,0 +1,16 @@
+# Decisions
+
+Newest first. One line of reason each. Add a line whenever a choice would surprise someone reading the code.
+
+| Date | Decision | Why |
+| --- | --- | --- |
+| 2026-12-19 | CI also pushes the APK to an `apk` branch (latest only, history replaced) | Release/artifact downloads use a host this agent can't reach; git can |
+| 2026-12-19 | Base image read as `debian-rootfs.tar` or `.tar.gz` | AAPT gunzips `.gz` assets and drops the extension |
+| 2026-12-19 | Spike targets SDK 28 | From 29 on Android blocks running binaries from app storage; sideloaded, so allowed |
+| 2026-12-19 | proot, loader and libtalloc shipped as `lib*.so` in `jniLibs` | The only directory Android lets an app execute from; libtalloc renamed and proot patched to match |
+| 2026-12-19 | Self-contained runtime instead of Termux | Install-APK-and-done; no `allow-external-apps`, so no other app can command it |
+| 2026-12-19 | Backend reachable only via a Unix socket in app-private storage | 127.0.0.1 is reachable by every app on the phone |
+| 2026-12-19 | Repo mode after the MVP (Phase 5), voice later | Fixed MVP scope |
+| 2026-12-19 | Call budgets 6/12/18 (software), 5/10/16 (other types) | Writing the final pack is itself a model call |
+| 2026-12-19 | Only critic verification or the user can close an issue | Stops false convergence |
+| 2026-12-19 | Mock adapter + recorded responses for all routine tests | Zero subscription quota spent in development |
