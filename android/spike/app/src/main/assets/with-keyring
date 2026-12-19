@@ -3,21 +3,28 @@
 # Antigravity CLI keeps its sign-in in the Linux Secret Service; the phone's runtime has none running.
 # The keyring file lives in app-private storage (~/.local/share/keyrings). Both daemons stop when the command ends.
 mkdir -p "$HOME/.local/share/keyrings" "$HOME/.cache"
-# Socket paths are limited to 108 characters, so keep it short and private (0700 folder).
-sdir=$(mktemp -d /tmp/ill-dbus.XXXXXX 2>/dev/null || mktemp -d "$HOME/.cache/d.XXXXXX") || exit 70
+# Short, private (0700) folder: socket paths are limited to 108 characters, and the keyring's control
+# socket goes in XDG_RUNTIME_DIR, so this call's keyring can be found and stopped exactly.
+sdir=$(mktemp -d /tmp/ill-kr.XXXXXX 2>/dev/null || mktemp -d "$HOME/.cache/kr.XXXXXX") || exit 70
+export XDG_RUNTIME_DIR="$sdir"
 sock="$sdir/bus"
 DBUS_PID=$(dbus-daemon --session --address="unix:path=$sock" --fork --nopidfile --print-pid=1) || exit 70
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$sock"
-echo '' | gnome-keyring-daemon --foreground --unlock --components=secrets >/dev/null 2>&1 &
-KR_PID=$!
+# Unlock (creating the login keyring with an empty password the first time), then start the secrets service.
+# This order is reliable (stress-tested); a single --foreground --unlock sometimes left the keyring locked.
+eval "$(echo '' | gnome-keyring-daemon --unlock --components=secrets 2>/dev/null)"
+eval "$(gnome-keyring-daemon --start --components=secrets 2>/dev/null)"
 i=0
-while [ $i -lt 50 ]; do  # the CLI treats a keyring slower than ~1 s as "signed out", so wait until it answers
-  dbus-send --session --print-reply --dest=org.freedesktop.secrets /org/freedesktop/secrets \
-    org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break
-  sleep 0.1; i=$((i + 1))
+# Wait until the login collection is unlocked; the CLI treats a slow keyring as "signed out".
+while [ $i -lt 100 ]; do
+  dbus-send --session --print-reply --dest=org.freedesktop.secrets /org/freedesktop/secrets/collection/login \
+    org.freedesktop.DBus.Properties.Get string:org.freedesktop.Secret.Collection string:Locked 2>/dev/null \
+    | grep -q 'boolean false' && break
+  sleep 0.05; i=$((i + 1))
 done
 "$@"
 rc=$?
-kill "$KR_PID" "$DBUS_PID" 2>/dev/null
+# The keyring exits by itself when its session bus goes away, so stopping the bus stops both.
+kill "$DBUS_PID" 2>/dev/null
 rm -rf "$sdir"
 exit $rc

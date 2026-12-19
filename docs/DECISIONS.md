@@ -37,3 +37,4 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-19 | Gemini via Antigravity CLI, not Gemini CLI | Google ended Gemini CLI Google sign-in for personal/AI Pro tiers on 2026-06-18 |
 | 2026-12-19 | Per-call keyring (`with-keyring`) | agy stores tokens in Secret Service; proot has no session bus; daemons must not outlive the call |
 | 2026-12-19 | agy unpinned, version recorded by safety tests | installer serves latest only; no documented update switch; tests must pass on the recorded version |
+| 2026-12-20 | Keyring: `--unlock` then `--start`, wait for Locked=false | one-step `--foreground --unlock` left it locked ~15% of runs |

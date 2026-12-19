@@ -3,6 +3,11 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.5.3 — 2026-12-20
+
+- Keyring made reliable: unlock first, then start the secrets service (the old one-step start left it
+  locked about 1 time in 6). Waits for the collection to be unlocked; stress-tested 40/40; nothing left running.
+
 ## 0.5.2 — 2026-12-20
 
 - Fix: Antigravity setup failed. Google's live install script accepts only `--dir`/`--help`; the flags from
