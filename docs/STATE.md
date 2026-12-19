@@ -33,6 +33,7 @@ Claude-style layout: projects list → project page (councils, instructions, fil
 - Codex ✓ and Gemini ✓ signed in.
 - Claude: build #12 failed with `claude` not found; it worked at version check, so it likely moved (e.g. to ~/.local/bin). Fix: search ~/.local/bin, pinned reinstall on setup, clear message.
 - App is now registry-driven: models, installs, checks and sign-in all from `models.json`.
+- Build #13: Claude still "isn't installed" after setup. Root cause unknown (npm `claude` is a launcher; postinstall copies the native binary). Build #14: helper finds programs with the shell's own lookup (same as checks) and auto-prints diagnostics on a miss; setup proves each install runs; per-model Repair (reinstall + version + location).
 
 ## Open problems
 

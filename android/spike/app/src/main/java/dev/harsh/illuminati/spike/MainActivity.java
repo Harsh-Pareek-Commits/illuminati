@@ -201,6 +201,11 @@ public class MainActivity extends Activity {
             c.addView(row);
             signRows[i] = row;
             c.addView(button("Sign in to " + m.name, false, v -> startSignIn(m)));
+            TextView repair = text("Repair " + m.name, 13, MUTED, false);
+            repair.setPadding(0, dp(8), 0, dp(4));
+            repair.setGravity(Gravity.END);
+            repair.setOnClickListener(v -> repairModel(m));
+            c.addView(repair);
         }
 
         signPanel = new LinearLayout(this);
@@ -251,6 +256,45 @@ public class MainActivity extends Activity {
         signPanel.addView(button("Cancel", false, v -> cancelSignIn()));
         c.addView(signPanel);
         return c;
+    }
+
+    /** Reinstalls one model at its pinned version and proves it runs. Output goes to the panel and log. */
+    private void repairModel(Models.Model m) {
+        if (busy) { toast("Wait for the current task to finish."); return; }
+        if (!runtime.isExtracted()) { toast("Set up the runtime first."); return; }
+        setBusy(true, "Repairing " + m.name + "...");
+        ui.post(() -> {
+            signPanel.setVisibility(View.VISIBLE);
+            signStatus.setText("Repairing " + m.name + " (about a minute)...");
+            signStatus.setTextColor(TEXT);
+            signTail.setText("");
+        });
+        new Thread(() -> {
+            Deque<String> tail = new ArrayDeque<>();
+            int rc;
+            try {
+                rc = runtime.run("(" + m.install + ") && echo '--- check:' && " + m.versionShell
+                        + " && echo \"--- found at: $(command -v " + m.versionShell.split(" ")[0] + ")\"", s -> {
+                    appendLog(s);
+                    synchronized (tail) { tail.addLast(s); while (tail.size() > 12) tail.removeFirst(); }
+                });
+            } catch (Exception e) {
+                rc = -1;
+                appendLog("ERROR " + e);
+            }
+            StringBuilder sb = new StringBuilder();
+            synchronized (tail) { for (String l : tail) sb.append(l).append('\n'); }
+            String out = sb.toString();
+            final boolean ok = rc == 0;
+            ui.post(() -> {
+                signStatus.setText(ok ? "\u2713 " + m.name + " repaired. Tap Sign in to " + m.name + "."
+                        : "\u2715 Repair failed. The output below shows why.");
+                signStatus.setTextColor(ok ? GREEN : RED);
+                signTail.setText(out);
+            });
+            setBusy(false, null);
+            refreshSignIns();
+        }).start();
     }
 
     private void refreshSignIns() {
@@ -425,7 +469,8 @@ public class MainActivity extends Activity {
             String label = m.name + (m.version.isEmpty() ? "" : " " + m.version);
             // Reinstall only when missing or not the pinned version: repairs a CLI that moved or changed.
             String have = m.version.isEmpty() ? "false" : "(" + m.versionShell + ") 2>/dev/null | grep -qF '" + m.version + "'";
-            st.add(new String[]{label, have + " || (" + m.install + ")"});
+            // After installing, prove it runs: a CLI that installs but won't start fails here, not at sign-in.
+            st.add(new String[]{label, have + " || ((" + m.install + ") && " + m.versionShell + ")"});
             ch.add(new String[]{m.name, m.versionShell});
         }
         ch.add(new String[]{"Internet from runtime", "curl -sI https://registry.npmjs.org | head -1"});

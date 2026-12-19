@@ -21,7 +21,6 @@ import os
 import pty
 import re
 import select
-import shutil
 import struct
 import subprocess
 import sys
@@ -79,9 +78,17 @@ def main(model_id):
     env["PATH"] = ":".join(EXTRA_PATH + [env.get("PATH", "")])
     env.update(entry.get("login_env") or {})
     argv = list(entry["login_command"])
-    exe = shutil.which(argv[0], path=env["PATH"])
-    if not exe:
-        emit(event="failed", message=f"{entry['name']} isn't installed. Tap 'Set up runtime' to repair it")
+    # Find the program exactly as the shell does (the same lookup the app's checks use).
+    found = subprocess.run(["sh", "-c", 'command -v "$1"', "sh", argv[0]], env=env, cwd=HOME,
+                           capture_output=True, text=True)
+    exe = found.stdout.strip()
+    if found.returncode != 0 or not exe:
+        diag = subprocess.run(["sh", "-c",
+                               'echo "looked in: $PATH"; ls -la "/usr/bin/$1" "/usr/local/bin/$1" "$HOME/.local/bin" 2>&1; '
+                               'echo "npm global:"; npm ls -g --depth=0 2>&1 | head -20', "sh", argv[0]],
+                              env=env, cwd=HOME, capture_output=True, text=True)
+        emit(event="tail", text=SECRET.sub("[hidden]", (diag.stdout + diag.stderr)[-1500:]))
+        emit(event="failed", message=f"{entry['name']} isn't installed. Tap 'Repair {entry['name']}'")
         return 1
     argv[0] = exe
     if entry.get("login_prepare"):
