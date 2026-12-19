@@ -4,6 +4,7 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-19 | `NPM_CONFIG_PREFIX=/usr` set in the runtime's shell profile | npm reinstalled Claude without a `claude` command on PATH; a CLI must not be able to move npm's global prefix |
 | 2026-12-19 | Helper finds programs via `sh -c 'command -v'`, not Python's `shutil.which` | Same lookup as the checks that passed, so the two can't disagree |
 | 2026-12-19 | Setup step for a model = install then run its version command | An install that doesn't start must fail at setup, not at sign-in |
 | 2026-12-19 | One registry file (`backend/illuminati/presets/models.json`) drives backend and app; the app packs it as an asset | Plug-and-play models with nothing to keep in sync |

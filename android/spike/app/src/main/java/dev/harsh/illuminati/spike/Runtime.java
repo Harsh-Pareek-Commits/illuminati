@@ -187,7 +187,9 @@ final class Runtime {
                 .append("export LANG=C.UTF-8\n")
                 .append("export DISABLE_AUTOUPDATER=1\n")   // Claude Code: no self-update
                 .append("export NO_UPDATE_NOTIFIER=1\n")
-                .append("export PATH=\"$HOME/.local/bin:$PATH\"\n");
+                .append("export PATH=\"$HOME/.local/bin:$PATH\"\n")
+                // Pin npm's global install location: a CLI changing ~/.npmrc can't move the others' commands.
+                .append("export NPM_CONFIG_PREFIX=/usr\n");
         try {
             for (Models.Model m : Models.load(ctx)) {
                 if (m.tokenFile.isEmpty() || m.tokenEnv.isEmpty()) continue;

@@ -273,7 +273,9 @@ public class MainActivity extends Activity {
             Deque<String> tail = new ArrayDeque<>();
             int rc;
             try {
-                rc = runtime.run("(" + m.install + ") && echo '--- check:' && " + m.versionShell
+                rc = runtime.run("echo \"npm prefix: $(npm prefix -g)\"; "
+                        + "[ -f ~/.npmrc ] && { echo '~/.npmrc:'; cat ~/.npmrc; }; "
+                        + "(" + m.install + ") && echo '--- check:' && " + m.versionShell
                         + " && echo \"--- found at: $(command -v " + m.versionShell.split(" ")[0] + ")\"", s -> {
                     appendLog(s);
                     synchronized (tail) { tail.addLast(s); while (tail.size() > 12) tail.removeFirst(); }
