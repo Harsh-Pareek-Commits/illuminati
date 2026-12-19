@@ -22,6 +22,16 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -58,6 +68,13 @@ public class MainActivity extends Activity {
             {"Internet from runtime", "curl -sI https://registry.npmjs.org | head -1"},
     };
 
+    /** Sign-in: {id, name shown, account, signed-in check}. */
+    private static final String[][] MODELS = {
+            {"claude", "Claude Code", "Claude subscription", "[ -s ~/.config/illuminati/claude_token ]"},
+            {"codex", "Codex CLI", "ChatGPT account", "codex login status 2>&1 | grep -qi chatgpt"},
+            {"gemini", "Gemini CLI", "Google account", "test -s ~/.gemini/oauth_creds.json"},
+    };
+
     // Palette
     private static final int BG = Color.parseColor("#0E0F13");
     private static final int CARD = Color.parseColor("#181A21");
@@ -77,7 +94,16 @@ public class MainActivity extends Activity {
     private TextView status, footer, log, batteryState;
     private ProgressBar progress;
     private ScrollView logScroll;
-    private TextView[] stepRows, checkRows;
+    private TextView[] stepRows, checkRows, signRows;
+
+    // Sign-in session (one at a time)
+    private volatile Process signProc;
+    private volatile OutputStream signInput;
+    private LinearLayout signPanel;
+    private TextView signStatus, signCode, signTail;
+    private TextView openLink, copyCode, submitCode;
+    private EditText codeInput;
+    private volatile String signUrl = "";
 
     // ---------- layout ----------
 
@@ -119,6 +145,8 @@ public class MainActivity extends Activity {
         stepRows = rows(setup, STEPS);
         setup.addView(button("Set up runtime", true, v -> startSetup()));
         page.addView(setup);
+
+        page.addView(buildSignInCard());
 
         LinearLayout checks = card();
         checks.addView(text("Checks", 16, TEXT, true));
@@ -165,6 +193,215 @@ public class MainActivity extends Activity {
         status.setText(runtime.isExtracted()
                 ? "Runtime installed. Run checks to confirm."
                 : "Not set up yet. Allow background running, then tap Set up runtime.");
+        new Thread(() -> {
+            try { runtime.refresh(); } catch (Exception e) { appendLog("refresh failed: " + e); }
+            refreshSignIns();
+        }).start();
+    }
+
+    // ---------- sign-in ----------
+
+    private LinearLayout buildSignInCard() {
+        LinearLayout c = card();
+        c.addView(text("Sign in", 16, TEXT, true));
+        TextView note = text("Use your subscription accounts. The app never sees your password; you approve in the browser.",
+                13, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(4));
+        c.addView(note);
+        signRows = new TextView[MODELS.length];
+        for (int i = 0; i < MODELS.length; i++) {
+            final String[] m = MODELS[i];
+            TextView row = text("\u25CB  " + m[1] + "  \u00B7 " + m[2], 15, MUTED, false);
+            row.setPadding(0, dp(10), 0, dp(2));
+            c.addView(row);
+            signRows[i] = row;
+            c.addView(button("Sign in to " + m[1], false, v -> startSignIn(m)));
+        }
+
+        signPanel = new LinearLayout(this);
+        signPanel.setOrientation(LinearLayout.VERTICAL);
+        signPanel.setBackground(rounded(BG, GOLD, 12));
+        signPanel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(14);
+        signPanel.setLayoutParams(lp);
+        signPanel.setVisibility(View.GONE);
+
+        signStatus = text("", 15, TEXT, false);
+        signPanel.addView(signStatus);
+        openLink = button("Open sign-in page", true, v -> openSignUrl());
+        openLink.setVisibility(View.GONE);
+        signPanel.addView(openLink);
+        signCode = text("", 26, GOLD, true);
+        signCode.setGravity(Gravity.CENTER);
+        signCode.setPadding(0, dp(12), 0, 0);
+        signCode.setTextIsSelectable(true);
+        signCode.setVisibility(View.GONE);
+        signPanel.addView(signCode);
+        copyCode = button("Copy code", false, v -> copy(signCode.getText().toString()));
+        copyCode.setVisibility(View.GONE);
+        signPanel.addView(copyCode);
+        codeInput = new EditText(this);
+        codeInput.setHint("Paste the code from the browser");
+        codeInput.setHintTextColor(MUTED);
+        codeInput.setTextColor(TEXT);
+        codeInput.setSingleLine(true);
+        codeInput.setBackground(rounded(CARD, LINE, 10));
+        codeInput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        codeInput.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ip.topMargin = dp(12);
+        codeInput.setLayoutParams(ip);
+        signPanel.addView(codeInput);
+        submitCode = button("Submit code", true, v -> submitSignCode());
+        submitCode.setVisibility(View.GONE);
+        signPanel.addView(submitCode);
+        signTail = text("", 10, MUTED, false);
+        signTail.setTypeface(Typeface.MONOSPACE);
+        signTail.setPadding(0, dp(10), 0, 0);
+        signPanel.addView(signTail);
+        signPanel.addView(button("Cancel", false, v -> cancelSignIn()));
+        c.addView(signPanel);
+        return c;
+    }
+
+    private void refreshSignIns() {
+        if (!runtime.isExtracted()) return;
+        for (int i = 0; i < MODELS.length; i++) {
+            final int k = i;
+            boolean ok;
+            try { ok = runtime.run(MODELS[i][3], s -> { }) == 0; } catch (Exception e) { ok = false; }
+            final boolean signed = ok;
+            setRow(signRows[k], (signed ? "\u2713  " : "\u25CB  ") + MODELS[k][1] + "  \u00B7 "
+                    + (signed ? "signed in" : MODELS[k][2]), signed ? GREEN : MUTED);
+        }
+    }
+
+    private void startSignIn(String[] m) {
+        if (!runtime.isExtracted()) { toast("Set up the runtime first."); return; }
+        if (signProc != null) { toast("Finish or cancel the current sign-in first."); return; }
+        signUrl = "";
+        ui.post(() -> {
+            signPanel.setVisibility(View.VISIBLE);
+            signStatus.setText("Starting " + m[1] + " sign-in...");
+            signStatus.setTextColor(TEXT);
+            openLink.setVisibility(View.GONE);
+            signCode.setVisibility(View.GONE);
+            copyCode.setVisibility(View.GONE);
+            codeInput.setVisibility(View.GONE);
+            submitCode.setVisibility(View.GONE);
+            codeInput.setText("");
+            signTail.setText("");
+        });
+        new Thread(() -> {
+            try {
+                Process p = runtime.start("python3 /opt/illuminati/login_helper.py " + m[0]);
+                signProc = p;
+                signInput = p.getOutputStream();
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) handleSignEvent(m, line);
+                }
+                p.waitFor();
+            } catch (Exception e) {
+                setSign("Sign-in could not start: " + e.getMessage(), RED);
+            } finally {
+                signProc = null;
+                signInput = null;
+                refreshSignIns();
+            }
+        }).start();
+    }
+
+    private void handleSignEvent(String[] m, String line) {
+        JSONObject ev;
+        try { ev = new JSONObject(line); } catch (Exception notJson) { return; }  // proot/apt noise
+        switch (ev.optString("event")) {
+            case "url":
+                signUrl = ev.optString("url");
+                setSign("Tap below and sign in with your " + m[2] + ".", TEXT);
+                ui.post(() -> openLink.setVisibility(View.VISIBLE));
+                break;
+            case "code":
+                String code = ev.optString("code");
+                ui.post(() -> {
+                    signCode.setText(code);
+                    signCode.setVisibility(View.VISIBLE);
+                    copyCode.setVisibility(View.VISIBLE);
+                });
+                setSign("Open the page, enter this code, and approve. This screen updates on its own.", TEXT);
+                break;
+            case "needs_code":
+                setSign("After approving, the page shows a code. Copy it and paste it here.", TEXT);
+                ui.post(() -> { codeInput.setVisibility(View.VISIBLE); submitCode.setVisibility(View.VISIBLE); });
+                break;
+            case "tail":
+                String t = ev.optString("text");
+                ui.post(() -> signTail.setText(t));
+                break;
+            case "done":
+                setSign("\u2713 " + m[1] + " signed in.", GREEN);
+                ui.post(() -> {
+                    openLink.setVisibility(View.GONE);
+                    codeInput.setVisibility(View.GONE);
+                    submitCode.setVisibility(View.GONE);
+                    copyCode.setVisibility(View.GONE);
+                });
+                break;
+            case "failed":
+                setSign("\u2715 " + ev.optString("message") + ". The output below shows what happened.", RED);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void openSignUrl() {
+        if (signUrl.isEmpty()) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(signUrl)));
+        } catch (Exception e) {
+            copy(signUrl);
+            toast("No browser found. Link copied.");
+        }
+    }
+
+    private void submitSignCode() {
+        String code = codeInput.getText().toString().trim();
+        OutputStream in = signInput;
+        if (code.isEmpty() || in == null) return;
+        new Thread(() -> {
+            try {
+                in.write((code + "\n").getBytes(StandardCharsets.UTF_8));
+                in.flush();
+                setSign("Code sent. Finishing sign-in...", TEXT);
+            } catch (Exception e) {
+                setSign("Couldn't send the code: " + e.getMessage(), RED);
+            }
+        }).start();
+        ui.post(() -> codeInput.setText(""));
+    }
+
+    private void cancelSignIn() {
+        Process p = signProc;
+        if (p != null) p.destroy();
+        ui.post(() -> signPanel.setVisibility(View.GONE));
+    }
+
+    private void setSign(String s, int color) {
+        ui.post(() -> { signStatus.setText(s); signStatus.setTextColor(color); });
+    }
+
+    private void copy(String s) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("code", s));
+        toast("Copied");
+    }
+
+    private void toast(String s) {
+        ui.post(() -> Toast.makeText(this, s, Toast.LENGTH_SHORT).show());
     }
 
     @Override
@@ -277,7 +514,7 @@ public class MainActivity extends Activity {
             long mb = runtime.sizeBytes() / (1024 * 1024);
             String msg = (ok ? "Setup finished in " : "Setup stopped after ") + secs(all) + " \u00B7 " + mb + " MB used";
             setStatus(ok ? msg : msg + ". Open the log below for the error.", ok ? GREEN : RED);
-            if (ok) checks();
+            if (ok) { try { runtime.refresh(); } catch (Exception e) { appendLog("refresh failed: " + e); } checks(); refreshSignIns(); }
             setBusy(false, null);
         }).start();
     }

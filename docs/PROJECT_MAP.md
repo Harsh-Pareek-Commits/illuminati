@@ -29,8 +29,9 @@ One line per file that matters. Read this before opening any code; open a file o
 | `fetch-runtime.sh` | CI only: pulls proot, loader, libtalloc, libandroid-shmem (Termux repo, arm64) into `jniLibs`, patches lib names, fails if any library need is unmet; exports `debian:bookworm-slim` arm64 into `assets` |
 | `app/build.gradle` | targetSdk 28 (needed to run binaries from app storage), arm64 only, fixed debug key, commons-compress |
 | `app/src/main/AndroidManifest.xml` | INTERNET, WAKE_LOCK, battery-exemption permission; `extractNativeLibs=true` |
-| `.../spike/Runtime.java` | Embedded runtime: unpack base (`extract`), DNS/apt/fake-/proc config, `run(cmd)` via proot, storage size |
-| `.../spike/MainActivity.java` | Spike UI (dark cards): battery card, setup rows (`STEPS`), check rows (`CHECKS`), diagnostics command box, collapsible log |
+| `.../spike/Runtime.java` | Embedded runtime: unpack base (`extract`), DNS/apt/fake-/proc config, `run(cmd)` / `start(cmd)` via proot, `refresh()` copies the sign-in helper and shell profile on each launch |
+| `app/src/main/assets/login_helper.py` | Sign-in helper (in runtime, stdlib): runs a CLI's login in a hidden pty, talks JSON lines over stdin/stdout (no port), saves Claude's token 0600, hides secrets |
+| `.../spike/MainActivity.java` | Spike UI (dark cards): battery, setup rows (`STEPS`), sign-in card (`MODELS`: status, open link, device code, paste box), checks (`CHECKS`), diagnostics, log |
 | `app/src/main/res/` | Launcher icon (eye in triangle, adaptive), colours |
 | `spike-debug.keystore` | Debug signing key (spike only, password `android`) |
 

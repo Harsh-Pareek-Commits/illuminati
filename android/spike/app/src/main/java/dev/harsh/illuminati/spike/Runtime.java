@@ -90,6 +90,7 @@ final class Runtime {
         }
         configure();
         new File(rootfs, ".illuminati-ready").createNewFile();
+        refresh();
         log.accept("Unpacked " + files + " files");
     }
 
@@ -107,10 +108,7 @@ final class Runtime {
         write("etc/resolv.conf", "nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
         write("etc/hosts", "127.0.0.1 localhost\n::1 localhost\n");
         write("etc/apt/apt.conf.d/99illuminati", "APT::Sandbox::User \"root\";\nAcquire::Retries \"3\";\n");
-        write("etc/profile.d/illuminati.sh",
-                "export LANG=C.UTF-8\n"
-                + "export DISABLE_AUTOUPDATER=1\n"           // Claude Code: no self-update
-                + "export NO_UPDATE_NOTIFIER=1\n");
+        writeProfile();
         write("proc-fake/stat", "cpu  1957 0 2877 93280 262 342 254 87 0 0\ncpu0 31 0 226 12027 82 10 4 9 0 0\n"
                 + "intr 0\nctxt 0\nbtime 0\nprocesses 0\nprocs_running 1\nprocs_blocked 0\n");
         write("proc-fake/loadavg", "0.12 0.07 0.02 2/165 765\n");
@@ -123,6 +121,17 @@ final class Runtime {
 
     /** Runs a command inside the runtime with bash -lc. Streams output; returns the exit code. */
     int run(String command, Consumer<String> line) throws IOException, InterruptedException {
+        Process p = start(command);
+        p.getOutputStream().close();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+            String s;
+            while ((s = r.readLine()) != null) line.accept(s);
+        }
+        return p.waitFor();
+    }
+
+    /** Starts a command inside the runtime and leaves its input open (for the sign-in helper). */
+    Process start(String command) throws IOException {
         tmp.mkdirs();
         List<String> cmd = new ArrayList<>();
         cmd.add(new File(nativeDir, "libproot.so").getPath());
@@ -151,12 +160,31 @@ final class Runtime {
         env.put("PROOT_LOADER", new File(nativeDir, "libproot-loader.so").getPath());
         env.put("PROOT_TMP_DIR", tmp.getPath());
         env.put("LD_LIBRARY_PATH", nativeDir.getPath());
-        Process p = pb.start();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-            String s;
-            while ((s = r.readLine()) != null) line.accept(s);
+        return pb.start();
+    }
+
+    /** Runs on every app start: keeps the helper and the shell settings current in an existing runtime. */
+    void refresh() throws IOException {
+        if (!isExtracted()) return;
+        File helper = new File(rootfs, "opt/illuminati/login_helper.py");
+        helper.getParentFile().mkdirs();
+        try (InputStream in = ctx.getAssets().open("login_helper.py");
+             OutputStream out = new FileOutputStream(helper)) {
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
         }
-        return p.waitFor();
+        writeProfile();
+    }
+
+    private void writeProfile() throws IOException {
+        write("etc/profile.d/illuminati.sh",
+                "export LANG=C.UTF-8\n"
+                + "export DISABLE_AUTOUPDATER=1\n"           // Claude Code: no self-update
+                + "export NO_UPDATE_NOTIFIER=1\n"
+                + "if [ -s \"$HOME/.config/illuminati/claude_token\" ]; then\n"
+                + "  export CLAUDE_CODE_OAUTH_TOKEN=\"$(cat \"$HOME/.config/illuminati/claude_token\")\"\n"
+                + "fi\n");
     }
 
     long sizeBytes() {

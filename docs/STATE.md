@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-19, build #9: runtime works on the S25 Ultra.
+**Last update:** 2026-12-19, sign-in screens built (awaiting phone test).
 
 ## Done
 
@@ -19,7 +19,7 @@ Updated in the same commit as any change that moves the project. Keep it under o
 
 ## Next
 
-1. In-app sign-in screens (show link/code, open browser, accept pasted code) for Claude, ChatGPT, Google.
+1. Test in-app sign-in on the phone for Claude (`claude setup-token`, paste code), Codex (`codex login --device-auth`, device code), Gemini (NO_BROWSER flow, paste code). Helper tested here against fake CLIs only.
 2. Phase 0 tests inside the app: subscription-only auth, JSON output, security (fail closed), survival, performance, token benchmarks; results feed `Registry.record_test`.
 3. Record storage used and a clean first-run time (base unpack included).
 
