@@ -63,3 +63,4 @@ Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move
 - `android/.../Store.java` — projects/chats/messages/settings in `filesDir/store.json` (atomic writes).
 - `android/.../Council.java` — app-wide runner; one engine process per chat; saves events as messages.
 - `android/.../MainActivity.java` — now "Settings": setup, sign-in, safety tests, diagnostics.
+- `android/.../Theme.java` — palette, fonts (assets/fonts: Inter, Source Serif 4), avatars; used by HomeActivity and Settings.

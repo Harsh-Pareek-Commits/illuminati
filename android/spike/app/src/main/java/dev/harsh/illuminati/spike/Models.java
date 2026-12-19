@@ -22,7 +22,7 @@ final class Models {
     static final class Model {
         String id, name, account, version, install;
         String versionShell, loginCheckShell, tokenFile, tokenEnv, logout;
-        String settingEnv = "", settingLabel = "", settingFile = "", settingPattern = "";
+        String settingEnv = "", settingLabel = "", settingFile = "", settingPattern = "", color = "";
     }
 
     static String readAsset(Context ctx) throws IOException {
@@ -51,6 +51,7 @@ final class Models {
             m.tokenFile = o.optString("login_token_file", "");
             m.tokenEnv = o.optString("token_env", "");
             m.logout = o.optString("logout", "");
+            m.color = o.optString("color", "");
             JSONObject st = o.optJSONObject("setting");
             if (st != null) {
                 m.settingEnv = st.optString("env", "");

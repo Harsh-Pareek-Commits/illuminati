@@ -3,6 +3,17 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.7.0 — 2026-12-20
+
+- **New look.** Warm dark palette with gold accent; Inter for the interface, Source Serif 4 for answers and
+  headings (both SIL OFL, licenses in `assets/fonts`).
+- Home: greeting, an "Ask the council" box, council card with overlapping model avatars, project list with tiles.
+- Project: serif title, instructions as a quote, chat list with a live "Debating now" pulse.
+- Chat: user bubbles; council answer in serif with an "Agreed after N rounds" chip, Copy and "See the debate";
+  the debate is a timeline with each model's avatar, drafts, verdicts and P1/P2/P3 issue badges; the model
+  that is working pulses while you wait. Floating composer with mode picker; send turns into stop.
+- Each model has a color in the registry (`color`); Settings uses the same theme.
+
 ## 0.6.0 — 2026-12-20
 
 - **The app.** Opens to Projects (each with its own instructions and chats); a chat sends your request to the

@@ -45,7 +45,8 @@
         "limit reached"
       ],
       "install_note": "Installs Claude's native arm64 program directly as a real file; its npm wrapper hard-links the binary, which breaks under the app's runtime.",
-      "logout": "rm -f ~/.config/illuminati/claude_token ~/.claude/.credentials.json"
+      "logout": "rm -f ~/.config/illuminati/claude_token ~/.claude/.credentials.json",
+      "color": "#D97757"
     },
     {
       "id": "codex",
@@ -97,7 +98,8 @@
         "rate limit",
         "quota"
       ],
-      "logout": "codex logout"
+      "logout": "codex logout",
+      "color": "#10A37F"
     },
     {
       "id": "antigravity",
@@ -146,7 +148,8 @@
         "resource_exhausted",
         "rate limit"
       ],
-      "logout": "/opt/illuminati/with-keyring agy logout; rm -f ~/.config/illuminati/antigravity_signed_in"
+      "logout": "/opt/illuminati/with-keyring agy logout; rm -f ~/.config/illuminati/antigravity_signed_in",
+      "color": "#4C8DF6"
     }
   ]
 }

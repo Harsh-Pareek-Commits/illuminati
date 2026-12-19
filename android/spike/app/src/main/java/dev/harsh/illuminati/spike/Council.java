@@ -34,6 +34,7 @@ final class Council {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<String, Process> running = new ConcurrentHashMap<>();
     private final Map<String, String> status = new ConcurrentHashMap<>();
+    private final Map<String, String> thinking = new ConcurrentHashMap<>();  // chat -> model id working now
     private final Set<Listener> listeners = new CopyOnWriteArraySet<>();
 
     static synchronized Council get(Context ctx) {
@@ -53,6 +54,7 @@ final class Council {
 
     boolean isRunning(String chatId) { return running.containsKey(chatId) || status.containsKey(chatId); }
     String status(String chatId) { return status.getOrDefault(chatId, ""); }
+    String thinkingAgent(String chatId) { return thinking.getOrDefault(chatId, ""); }
 
     /** Models that passed the safety tests (the engine checks this again itself: fail closed). */
     List<String> enabledModels() {
@@ -128,6 +130,7 @@ final class Council {
             } finally {
                 running.remove(chatId);
                 status.remove(chatId);
+                thinking.remove(chatId);
                 if (wl.isHeld()) wl.release();
                 notifyChange(chatId);
             }
@@ -143,6 +146,7 @@ final class Council {
                 break;
             case "thinking":
                 status.put(chatId, ev.optString("name") + " is " + ev.optString("what") + "…");
+                thinking.put(chatId, ev.optString("agent"));
                 break;
             case "message":
                 Store.set(ev, "role", "agent");

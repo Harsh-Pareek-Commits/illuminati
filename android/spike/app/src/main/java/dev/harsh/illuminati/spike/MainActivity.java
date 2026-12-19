@@ -58,14 +58,14 @@ public class MainActivity extends Activity {
     private List<Models.Model> models = new ArrayList<>();
 
     // Palette
-    private static final int BG = Color.parseColor("#0E0F13");
-    private static final int CARD = Color.parseColor("#181A21");
-    private static final int LINE = Color.parseColor("#262934");
-    private static final int TEXT = Color.parseColor("#ECEDF1");
-    private static final int MUTED = Color.parseColor("#8B8F9C");
-    private static final int GOLD = Color.parseColor("#E3B341");
-    private static final int GREEN = Color.parseColor("#3FB950");
-    private static final int RED = Color.parseColor("#F85149");
+    private static final int BG = Theme.BG;
+    private static final int CARD = Theme.SURFACE;
+    private static final int LINE = Theme.HAIR;
+    private static final int TEXT = Theme.TEXT;
+    private static final int MUTED = Theme.MUTED;
+    private static final int GOLD = Theme.GOLD;
+    private static final int GREEN = Theme.GREEN;
+    private static final int RED = Theme.RED;
 
     private Runtime runtime;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Theme.init(this);
         runtime = new Runtime(this);
         buildPlan();
         getWindow().setStatusBarColor(BG);
@@ -716,7 +717,7 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(rounded(CARD, LINE, 16));
+        c.setBackground(rounded(CARD, LINE, 20));
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -730,15 +731,15 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setTypeface(bold ? Theme.sansBold() : Theme.sans());
         return t;
     }
 
     private TextView button(String label, boolean primary, View.OnClickListener l) {
         TextView b = text(label, 15, primary ? BG : GOLD, true);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(primary ? rounded(GOLD, GOLD, 12) : rounded(CARD, GOLD, 12));
-        b.setPadding(dp(16), dp(12), dp(16), dp(12));
+        b.setBackground(primary ? rounded(GOLD, GOLD, 24) : rounded(Theme.SURFACE2, Theme.SURFACE2, 24));
+        b.setPadding(dp(16), dp(13), dp(16), dp(13));
         b.setClickable(true);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
