@@ -20,7 +20,17 @@ gh repo clone Harsh-Pareek-Commits/illuminati ~/illuminati
 cd ~/illuminati
 ```
 
-## 2. Run, in order
+## 2. One-command setup
+
+From the Termux prompt (`~ $`), not inside Debian:
+
+```bash
+bash ~/illuminati/phase0/setup.sh
+```
+
+It installs everything, checks Termux:API, and stops only for the three sign-ins. Safe to rerun. The table below is the manual route and the rest of the tests.
+
+## 3. Run, in order (manual route and remaining tests)
 
 | Step | Where | Command | Tests |
 | --- | --- | --- | --- |

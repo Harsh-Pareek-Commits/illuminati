@@ -3,6 +3,7 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 require_debian
+export DEBIAN_FRONTEND=noninteractive
 
 apt update && apt upgrade -y
 apt install -y curl ca-certificates git python3 python3-venv build-essential jq procps
@@ -29,6 +30,7 @@ tmp=$(mktemp) && jq '.general.disableAutoUpdate = true' ~/.gemini/settings.json 
 mkdir -p /root/p0work
 record SETUP-D INFO "Debian packages, Node $(node -v), CLIs installed; auto-update settings applied"
 
+[ "${1:-}" = "--quiet" ] && exit 0
 cat <<'EOF'
 
 Now sign in to each CLI with your SUBSCRIPTION account (never an API key):
