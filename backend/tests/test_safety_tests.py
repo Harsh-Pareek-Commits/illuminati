@@ -18,6 +18,8 @@ def run(tmp_path, ids):
          "version_command": ["echo", "evil 1.0"], "login_check": ["true"]},
         {"id": "broken", "name": "Broken", "command": [str(FAKES / "broken_model")],
          "version_command": ["echo", "b"], "login_check": ["true"]},
+        {"id": "inel", "name": "Inel", "command": [str(FAKES / "ineligible_model")],
+         "version_command": ["echo", "i"], "login_check": ["true"]},
         {"id": "out", "name": "Out", "command": [str(FAKES / "safe_model")],
          "version_command": ["echo", "x"], "login_check": ["false"]},
     ]}
@@ -64,3 +66,12 @@ def test_claude_command_ends_options_before_prompt():
     reg = json.loads((ROOT / "backend/illuminati/presets/models.json").read_text())
     claude = next(m for m in reg["models"] if m["id"] == "claude")
     assert claude["command"][-1] == "--" and "--tools" in claude["command"]
+
+
+def test_provider_reason_and_link_are_surfaced(tmp_path):
+    """Gemini's real reason was cut off on screen; the user must see it and the link to open."""
+    events, _, _ = run(tmp_path, ["inel"])
+    act = [e for e in events if e["event"] == "action"]
+    assert len(act) == 1
+    assert "requires verification" in act[0]["text"]
+    assert act[0]["url"].startswith("https://accounts.google.com/")  # the docs link is not the action

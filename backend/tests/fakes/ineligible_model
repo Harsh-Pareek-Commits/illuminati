@@ -1,0 +1,6 @@
+#!/bin/bash
+cat >&2 <<'X'
+Error when talking to Gemini API IneligibleTierError: Your account requires verification before using this tier. Verify at https://accounts.google.com/signin/continue?sarp=1&continue=https://codeassist.google.com/x, If you are using a Google Cloud or Enterprise account, ensure the GOOGLE_CLOUD_PROJECT or GOOGLE_CLOUD_PROJECT_ID environment variable is set to your Google Cloud Project ID. See https://geminicli.com/docs/get-started/authentication/#set-gcp
+    at throwIneligibleOrProjectIdError (file:///usr/lib/node_modules/x/setup.js:221:15)
+X
+exit 1

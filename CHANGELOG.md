@@ -3,6 +3,11 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.4.2 — 2026-12-19
+
+- Safety tests show a provider's real refusal reason (Gemini's was cut off) and, if it gives one,
+  an **Open the link it asks for** button (e.g. Google account verification).
+
 ## 0.4.1 — 2026-12-19
 
 - Fix: Claude failed every call (0/5 JSON) because `--tools` takes several values and swallowed

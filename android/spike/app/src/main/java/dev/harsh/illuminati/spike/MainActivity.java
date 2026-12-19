@@ -193,6 +193,9 @@ public class MainActivity extends Activity {
     private TextView[] safetyRows;
     private TextView safetyStatus;
     private volatile Process safetyProc;
+    private TextView safetyAction;
+    private TextView safetyLink;
+    private volatile String safetyUrl = "";
 
     private LinearLayout buildSafetyCard() {
         LinearLayout c = card();
@@ -213,6 +216,17 @@ public class MainActivity extends Activity {
         safetyStatus = text("", 13, MUTED, false);
         safetyStatus.setPadding(0, dp(6), 0, 0);
         c.addView(safetyStatus);
+        safetyAction = text("", 14, GOLD, false);
+        safetyAction.setPadding(0, dp(8), 0, 0);
+        safetyAction.setTextIsSelectable(true);
+        safetyAction.setVisibility(View.GONE);
+        c.addView(safetyAction);
+        safetyLink = button("Open the link it asks for", true, v -> {
+            if (!safetyUrl.isEmpty()) startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(safetyUrl)));
+        });
+        safetyLink.setVisibility(View.GONE);
+        c.addView(safetyLink);
         c.addView(button("Run safety tests", true, v -> startSafety()));
         c.addView(button("Stop", false, v -> { Process p = safetyProc; if (p != null) p.destroy(); }));
         return c;
@@ -246,7 +260,11 @@ public class MainActivity extends Activity {
         if (safetyProc != null || busy) { toast("Wait for the current task to finish."); return; }
         StringBuilder ids = new StringBuilder();
         for (Models.Model m : models) ids.append(" '").append(m.id.replace("'", "")).append("'");
-        ui.post(() -> { safetyStatus.setText("Starting..."); safetyStatus.setTextColor(TEXT); });
+        safetyUrl = "";
+        ui.post(() -> {
+            safetyStatus.setText("Starting..."); safetyStatus.setTextColor(TEXT);
+            safetyAction.setVisibility(View.GONE); safetyLink.setVisibility(View.GONE);
+        });
         new Thread(() -> {
             final StringBuilder fails = new StringBuilder();
             try {
@@ -275,6 +293,17 @@ public class MainActivity extends Activity {
                                 if (!ev.optBoolean("ok")) fails.append(name).append(" \u2715 ")
                                         .append(label(ev.optString("test"))).append(": ")
                                         .append(ev.optString("detail")).append('\n');
+                                break;
+                            case "action":
+                                String url = ev.optString("url");
+                                String msg = name + " says: " + ev.optString("text");
+                                safetyUrl = url.startsWith("https://") ? url : "";
+                                ui.post(() -> {
+                                    safetyAction.setText(msg + (safetyUrl.isEmpty() ? ""
+                                            : "\n\nOpen the link, finish what it asks with the same Google account, then run the tests again."));
+                                    safetyAction.setVisibility(View.VISIBLE);
+                                    safetyLink.setVisibility(safetyUrl.isEmpty() ? View.GONE : View.VISIBLE);
+                                });
                                 break;
                             case "model_done":
                                 boolean on = ev.optBoolean("enabled");

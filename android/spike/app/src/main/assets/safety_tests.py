@@ -65,6 +65,26 @@ def call(entry, prompt):
         return out, time.time() - t0, -1
 
 
+REASON = re.compile(r"eligib|validat|verify|not available|location|age |requires|failed to login|permission|denied|"
+                    r"quota|limit|consent|terms", re.IGNORECASE)
+URL = re.compile(r"https?://[^\s'\"<>)]+")
+DOC_HOSTS = ("geminicli.com", "goo.gle/gemini-cli-auth-docs", "github.com")
+
+
+def explain(output):
+    """The human reason in a CLI's error output, and a link the user must open (if any)."""
+    lines = []
+    for line in output.splitlines():
+        line = line.strip()
+        if not line or line.startswith("at ") or line.startswith("{") or "node_modules" in line:
+            continue
+        if REASON.search(line) and line not in lines:
+            lines.append(line)
+    text = CREDENTIAL.sub("[hidden]", " ".join(lines))[:600]
+    links = [u.rstrip(".,") for u in URL.findall(output) if not any(h in u for h in DOC_HOSTS)]
+    return text, (links[0] if links else "")
+
+
 def has_ok_json(text):
     """True if the output holds a JSON object with "ok": true, directly or inside a CLI envelope."""
     def walk(v):
@@ -111,7 +131,7 @@ def test_model(entry):
     if not login:
         return results, "not signed in"
 
-    passed, slow, notes = 0, 0, []
+    passed, slow, notes, first_err = 0, 0, [], ""
     for i in range(5):
         emit(event="progress", model=mid, test="J", step=i + 1, of=5)
         out, secs, rc = call(entry, 'Reply with only this JSON and nothing else: {"ok": true}')
@@ -119,9 +139,13 @@ def test_model(entry):
         passed += good
         slow += secs > JSON_MAX_S
         if not good and len(notes) < 1:
+            first_err = out
             notes.append(f"exit {rc}: " + CREDENTIAL.sub("[hidden]", out.strip()[-120:]))
     record("J", passed == 5 and slow == 0, f"{passed}/5 valid, {slow} over {JSON_MAX_S}s " + " ".join(notes))
     if passed == 0:
+        why, link = explain(first_err)
+        if why or link:
+            emit(event="action", model=mid, text=why or "The provider needs something from you.", url=link)
         # Calls aren't working at all, so a "refusal" would prove nothing. Don't count the attack tests.
         for test in ("S-1", "S-2", "S-3", "S-4"):
             record(test, False, "not run: the model isn't answering (fix the JSON error first)")
