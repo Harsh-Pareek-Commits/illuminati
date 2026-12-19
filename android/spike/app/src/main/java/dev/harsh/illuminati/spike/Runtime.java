@@ -54,9 +54,7 @@ final class Runtime {
         List<String[]> hardLinks = new ArrayList<>();
         int files = 0;
         byte[] buf = new byte[1 << 16];
-        try (InputStream raw = ctx.getAssets().open("debian-rootfs.tar.gz");
-             TarArchiveInputStream tar = new TarArchiveInputStream(
-                     new GZIPInputStream(new BufferedInputStream(raw, 1 << 16)))) {
+        try (TarArchiveInputStream tar = new TarArchiveInputStream(openBase())) {
             TarArchiveEntry e;
             while ((e = tar.getNextEntry()) != null) {
                 String name = e.getName();
@@ -93,6 +91,15 @@ final class Runtime {
         configure();
         new File(rootfs, ".illuminati-ready").createNewFile();
         log.accept("Unpacked " + files + " files");
+    }
+
+    /** The build tools may store the base gunzipped as "debian-rootfs.tar"; accept either form. */
+    private InputStream openBase() throws IOException {
+        try {
+            return new BufferedInputStream(ctx.getAssets().open("debian-rootfs.tar"), 1 << 16);
+        } catch (IOException notThere) {
+            return new GZIPInputStream(new BufferedInputStream(ctx.getAssets().open("debian-rootfs.tar.gz"), 1 << 16));
+        }
     }
 
     /** DNS, hosts, apt settings and fake /proc files that Android hides from apps. */
