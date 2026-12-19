@@ -3,7 +3,9 @@
 # Antigravity CLI keeps its sign-in in the Linux Secret Service; the phone's runtime has none running.
 # The keyring file lives in app-private storage (~/.local/share/keyrings). Both daemons stop when the command ends.
 mkdir -p "$HOME/.local/share/keyrings" "$HOME/.cache"
-sock="$HOME/.cache/dbus-$$"
+# Socket paths are limited to 108 characters, so keep it short and private (0700 folder).
+sdir=$(mktemp -d /tmp/ill-dbus.XXXXXX 2>/dev/null || mktemp -d "$HOME/.cache/d.XXXXXX") || exit 70
+sock="$sdir/bus"
 DBUS_PID=$(dbus-daemon --session --address="unix:path=$sock" --fork --nopidfile --print-pid=1) || exit 70
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$sock"
 echo '' | gnome-keyring-daemon --foreground --unlock --components=secrets >/dev/null 2>&1 &
@@ -17,5 +19,5 @@ done
 "$@"
 rc=$?
 kill "$KR_PID" "$DBUS_PID" 2>/dev/null
-rm -f "$sock"
+rm -rf "$sdir"
 exit $rc

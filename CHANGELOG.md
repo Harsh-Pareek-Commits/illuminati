@@ -3,6 +3,11 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.5.1 — 2026-12-19
+
+- Keyring wrapper keeps its D-Bus socket in a short private /tmp folder (socket paths max 108 chars;
+  a long home path broke it in tests).
+
 ## 0.5.0 — 2026-12-19
 
 - **Gemini now runs through Antigravity CLI** (`agy`). Google stopped Gemini CLI's Google sign-in for
