@@ -4,6 +4,9 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-19 | Models are registry data; one generic CLI adapter; no model-specific code paths | Plug-and-play: any model, any role |
+| 2026-12-19 | A model can be enabled only after security and JSON results are recorded; a failed retest disables it | Fail closed, never assumed |
+| 2026-12-19 | CI split: APK builds only on android/** changes, backend tests only on backend/** | Saves CI minutes |
 | 2026-12-19 | CI fails the build if any shipped native library needs a library that isn't shipped or part of Android | Build #8 reached the phone missing libandroid-shmem.so |
 | 2026-12-19 | Real app UI follows Claude's layout patterns: projects list, project page (councils, instructions, files), chat-style council thread with agent bubbles and a composer | User's choice; familiar to him. Own look and logo, no copied branding |
 | 2026-12-19 | Spike gets a dark theme, cards, status rows and an eye-in-triangle icon | Usable for days of testing; logic unchanged |

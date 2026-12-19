@@ -9,7 +9,8 @@ One line per file that matters. Read this before opening any code; open a file o
 | `AGENTS.md` | Rules for every agent and contributor (read order, scope, security, PRs) |
 | `CLAUDE.md` | Points to AGENTS.md |
 | `README.md` | What Illuminati is, layout, how to run tests |
-| `.github/workflows/build.yml` | CI: backend tests; builds the spike APK; publishes it to the `apk` branch and the `latest-build` release |
+| `.github/workflows/build.yml` | CI, on `android/**` changes: builds the spike APK; publishes it to the `apk` branch and the `latest-build` release |
+| `.github/workflows/backend.yml` | CI, on `backend/**` changes: backend tests |
 
 ## docs/
 
@@ -43,7 +44,10 @@ One line per file that matters. Read this before opening any code; open a file o
 | `illuminati/validator.py` | `extract_single_json` (exactly one object), `check_state` (run/round/agent/version/IDs), `parse_review` |
 | `illuminati/agents/base.py` | `AgentAdapter` protocol, `AgentResult`, `ErrorKind` (auth/quota/network/timeout/other) |
 | `illuminati/agents/mock.py` | `MockAdapter`: replays recorded responses and errors |
-| `tests/` | 23 tests, zero model calls; `fixtures/` holds recorded responses |
+| `illuminati/agents/cli.py` | `CliAdapter`: runs any registry entry's CLI; effort args; classifies errors from the entry's own patterns |
+| `illuminati/registry.py` | Plug-and-play models: `ModelEntry`, `Capabilities` (from test results, `None` = untested), `Registry` (add/remove/enable/disable, `record_test`), `RoleSettings` (task type < project < council), `check_roles` |
+| `illuminati/presets/models.json` | Starting entries for Claude, Codex, Gemini; all disabled until tested |
+| `tests/` | 37 tests, zero model calls (mocks and a fake runner); `fixtures/` holds recorded responses |
 
 ## phase0/ (superseded Termux route, reference only)
 

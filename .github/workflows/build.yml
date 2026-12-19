@@ -3,7 +3,9 @@ name: build
 on:
   push:
     branches: [main]
+    paths: ["android/**", ".github/workflows/build.yml"]
   pull_request:
+    paths: ["android/**", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -14,19 +16,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install and test (mock agents only, zero model calls)
-        working-directory: backend
-        run: |
-          pip install -e ".[dev]"
-          pytest -q
-
   apk:
     runs-on: ubuntu-latest
     steps:

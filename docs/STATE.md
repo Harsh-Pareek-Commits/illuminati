@@ -11,6 +11,7 @@ Updated in the same commit as any change that moves the project. Keep it under o
 
 - Architecture approved and frozen; revised the same day to a self-contained runtime (no Termux).
 - Backend skeleton: states, budgets, strict models, validator, mock adapter; 23 tests pass.
+- Plug-and-play models: registry + generic CLI adapter + role settings (task type < project < council); 37 tests pass. Any CLI model can be added as data; enabling needs passed security and JSON tests; API-key models are refused.
 - Spike APK builds in CI and is published to the `apk` branch and the `latest-build` release.
 - Fixed: AAPT unpacks `.gz` assets, so the base ships as `debian-rootfs.tar` (Runtime reads either form).
 

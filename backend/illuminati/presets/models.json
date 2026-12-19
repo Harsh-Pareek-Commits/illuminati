@@ -1,0 +1,46 @@
+{
+  "models": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "install": "npm install -g --no-fund --no-audit @anthropic-ai/claude-code",
+      "command": ["claude", "-p", "--output-format", "json", "--tools", ""],
+      "version_command": ["claude", "--version"],
+      "login_command": ["claude", "setup-token"],
+      "login_check": ["sh", "-c", "[ -n \"$CLAUDE_CODE_OAUTH_TOKEN\" ] || grep -q emailAddress ~/.claude.json"],
+      "cost": "subscription",
+      "focus": "architecture, trade-offs, coherence",
+      "effort_args": {},
+      "auth_error_patterns": ["invalid api key", "please run /login", "oauth token.*expired", "not logged in"],
+      "quota_error_patterns": ["usage limit", "rate limit", "limit reached"]
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI",
+      "install": "npm install -g --no-fund --no-audit @openai/codex",
+      "command": ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json"],
+      "version_command": ["codex", "--version"],
+      "login_command": ["codex", "login", "--device-auth"],
+      "login_check": ["sh", "-c", "codex login status 2>&1 | grep -qi chatgpt"],
+      "cost": "subscription",
+      "focus": "implementability, edge cases, testing",
+      "effort_args": {"low": ["-c", "model_reasoning_effort=\"low\""], "high": ["-c", "model_reasoning_effort=\"high\""]},
+      "auth_error_patterns": ["not logged in", "login required", "refresh token", "unauthorized"],
+      "quota_error_patterns": ["usage limit", "rate limit", "quota"]
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "install": "npm install -g --no-fund --no-audit @google/gemini-cli",
+      "command": ["gemini", "--output-format", "json", "-p", "{prompt}"],
+      "version_command": ["gemini", "--version"],
+      "login_command": ["gemini"],
+      "login_check": ["sh", "-c", "test -s ~/.gemini/oauth_creds.json"],
+      "cost": "free",
+      "focus": "scale, cost, alternatives",
+      "effort_args": {},
+      "auth_error_patterns": ["login required", "invalid_grant", "unauthenticated"],
+      "quota_error_patterns": ["quota", "resource_exhausted", "rate limit"]
+    }
+  ]
+}
