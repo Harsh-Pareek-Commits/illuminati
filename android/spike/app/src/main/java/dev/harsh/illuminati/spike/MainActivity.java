@@ -402,6 +402,11 @@ public class MainActivity extends Activity {
                     copyCode.setVisibility(View.GONE);
                 });
                 break;
+            case "stalled":
+                setSign("No new output for " + ev.optInt("seconds", 90) + " s. Tap Press Enter once. If nothing changes "
+                        + "in a minute, tap Cancel; the full log is in Diagnostics: cat ~/.illuminati/logs/login-"
+                        + m.id + ".log", RED);
+                break;
             case "failed":
                 signFinished = true;
                 setSign("\u2715 " + ev.optString("message") + ". The output below shows what happened.", RED);

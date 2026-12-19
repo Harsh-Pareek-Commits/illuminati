@@ -3,6 +3,12 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.3.1 — 2026-12-19
+
+- Sign-in no longer shows back anything you type (a pasted code was visible in the output).
+- A sign-in with no new output for 90 s says so, instead of spinning forever (spinner redraws don't count as progress).
+- Each sign-in's full output is saved privately, redacted, at `~/.illuminati/logs/login-<model>.log`.
+
 ## 0.3.0 — 2026-12-19
 
 - Claude Code installs its native arm64 program directly as a real file (its npm wrapper hard-links the binary, which broke under the runtime).

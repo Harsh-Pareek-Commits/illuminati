@@ -10,7 +10,9 @@ Runs the login in a hidden pseudo-terminal and talks to the app over stdin/stdou
   {"event": "url", "url": "..."}          open this in the browser
   {"event": "code", "code": "ABCD-1234"}  show this device code
   {"event": "needs_code"}                 ask the user to paste the code from the browser
-  {"event": "tail", "text": "..."}        last output, secrets hidden (for diagnosis)
+  {"event": "tail", "text": "..."}        last output, secrets and typed input hidden
+  {"event": "stalled", "seconds": 90}     no new output for that long
+Full redacted output: ~/.illuminati/logs/login-<id>.log (0600).
   {"event": "done"} / {"event": "failed", "message": "..."}
 A line on stdin is typed into the login; an empty line presses Enter.
 Credentials are never printed.
@@ -32,6 +34,8 @@ REGISTRY = os.environ.get("ILLUMINATI_REGISTRY", "/opt/illuminati/models.json")
 HOME = os.path.expanduser("~")
 EXTRA_PATH = [os.path.join(HOME, ".local/bin"), "/usr/local/bin", "/usr/bin", "/bin"]
 TIMEOUT_S = 600
+STALL_S = 90
+LOG_DIR = os.path.join(HOME, ".illuminati/logs")
 
 ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>]|\r")
 URL = re.compile(r"https://[^\s\"'<>\x1b\x07]+")
@@ -44,6 +48,14 @@ CODE_PROMPT = re.compile(r"(paste|enter).{0,40}code|authorization code", re.IGNO
 def emit(**obj):
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
+
+
+def write_log(model_id, text):
+    """Full sign-in output, already redacted, private to the app (0600)."""
+    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+    fd = os.open(os.path.join(LOG_DIR, f"login-{model_id}.log"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
 
 
 def load_entry(model_id):
@@ -101,15 +113,31 @@ def main(model_id):
                             close_fds=True, start_new_session=True)
     os.close(slave)
 
-    state = {"buf": "", "raw": ""}
-    sent_url, sent_code, asked, last_tail = "", "", False, 0.0
+    state = {"buf": "", "raw": "", "changed": time.time()}
+    seen_lines = set()  # progress = a new line of text, not a spinner redrawing the same one
+    typed = []  # everything the user sent: never shown back
+
+    def redact(text):
+        text = SECRET.sub("[hidden]", text)
+        for t in typed:
+            if len(t) >= 6:
+                text = text.replace(t, "[hidden]")
+        return text
+
+    sent_url, sent_code, asked, last_tail, stalled = "", "", False, 0.0, False
     start, quit_sent_at = time.time(), None
     inputs = [master, sys.stdin]
 
     def take(data):
         raw = data.decode("utf-8", "replace")
         state["raw"] = (state["raw"] + raw)[-30000:]
-        state["buf"] = (state["buf"] + ANSI.sub("", raw))[-30000:]
+        clean = ANSI.sub("", raw)
+        state["buf"] = (state["buf"] + clean)[-30000:]
+        for line in clean.split("\n"):
+            norm = re.sub(r"[^A-Za-z0-9]", "", line)
+            if len(norm) > 3 and norm not in seen_lines:
+                seen_lines.add(norm)
+                state["changed"] = time.time()
 
     def capture_token():
         if token_re:
@@ -137,6 +165,8 @@ def main(model_id):
             if line == "":          # the app closed its side: stop listening, don't spin
                 inputs = [master]
             else:                   # an empty line means "press Enter"
+                if line.strip():
+                    typed.append(line.strip())
                 os.write(master, (line.strip() + "\r").encode())
 
         capture_token()
@@ -155,7 +185,11 @@ def main(model_id):
             emit(event="needs_code")
         if time.time() - last_tail > 2:
             last_tail = time.time()
-            emit(event="tail", text=SECRET.sub("[hidden]", buf[-300:]))
+            emit(event="tail", text=redact(buf[-300:]))
+            write_log(model_id, redact(buf))
+        if not stalled and proc.poll() is None and time.time() - state["changed"] > STALL_S:
+            stalled = True
+            emit(event="stalled", seconds=STALL_S)
 
         # Some CLIs stay open after signing in: type their quit command once signed in.
         if entry.get("login_quit") and quit_sent_at is None and signed_in(entry, env):
@@ -178,10 +212,11 @@ def main(model_id):
                     break
                 take(data)
             capture_token()
+            write_log(model_id, redact(state["buf"]))
             if signed_in(entry, env):
                 emit(event="done")
                 return 0
-            emit(event="tail", text=SECRET.sub("[hidden]", state["buf"][-600:]))
+            emit(event="tail", text=redact(state["buf"][-600:]))
             emit(event="failed", message=f"login ended (exit {proc.returncode}) without signing in")
             return 1
 
