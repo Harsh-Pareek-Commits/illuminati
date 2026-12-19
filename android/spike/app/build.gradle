@@ -49,6 +49,8 @@ android {
     sourceSets {
         // The model registry is shared with the backend: one file, no copy to drift.
         main.assets.srcDirs += ['../../../backend/illuminati/presets']
+        // The debate engine is the backend's own stdlib-only code, shipped as is (council/illuminati/*.py).
+        main.assets.srcDirs += ["$buildDir/generated/councilAssets"]
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -63,3 +65,9 @@ android {
 dependencies {
     implementation 'org.apache.commons:commons-compress:1.27.1'
 }
+
+tasks.register('copyCouncil', Copy) {
+    from('../../../backend/illuminati') { include 'engine.py', 'budget.py', 'states.py' }
+    into("$buildDir/generated/councilAssets/council/illuminati")
+}
+preBuild.dependsOn 'copyCouncil'

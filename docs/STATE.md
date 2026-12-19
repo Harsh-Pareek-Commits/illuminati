@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-20, v0.5.2: Antigravity installer flags fix; setup shows failing lines.
+**Last update:** 2026-12-20, v0.6.0: debate engine + chat app (projects, chats, council).
 
 ## Done
 
@@ -52,3 +52,5 @@ Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle
 - v0.4.1 on phone: **Claude ✓ and Codex ✓ passed, enabled.** Gemini: IneligibleTierError (reason was truncated; hint about GOOGLE_CLOUD_PROJECT is appended by gemini-cli `setup.js`). v0.4.2 surfaces the reason and any link.
 - `backend/illuminati/engine.py` (stdlib debate engine) drafted, not committed until tested.
 - v0.4.2 on phone: Gemini's link went to antigravity.google. Cause: Gemini CLI's Google sign-in ended 2026-06-18 for personal/free/AI Pro tiers. v0.5.0 replaces it with Antigravity CLI (`agy`). Unverified on phone: keyring under proot, `agy login --no-browser` flow, headless tool refusals (safety tests decide), self-update (no documented off switch).
+- **Phase 0 done on phone (v0.5.3):** Claude 2.1.353, Codex 0.179.0, Antigravity 1.6.1 all passed (A, J 5/5, S-1..S-4 3/3). 
+- v0.6.0: HomeActivity (projects -> chats -> chat), Store (filesDir/store.json), Council (runs `python3 -m illuminati.engine` in the runtime). Not yet tested on phone. Known gaps: no foreground service (Android may stop a long debate in the background), plain-text Markdown subset, no repo mode, no token stats.

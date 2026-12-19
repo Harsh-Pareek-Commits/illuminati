@@ -3,6 +3,18 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.6.0 — 2026-12-20
+
+- **The app.** Opens to Projects (each with its own instructions and chats); a chat sends your request to the
+  council: the architect drafts, critics review in strict JSON, the architect revises until every critic
+  approves or the mode's round limit. You get the final answer (Copy) with the debate folded under it.
+- Modes per chat: Quick (1 critic, 2 rounds), Standard (2 critics, 3 rounds), Deep (2 critics, 5 rounds).
+- Choose the architect on the home screen; only models that passed the safety tests take part (checked again
+  by the engine, fail closed). Follow-up questions get the last final answer as context.
+- Debates keep running if you leave the chat (wake lock, 45 min cap). Stop button.
+- The old screen is now **Settings** (setup, sign-in, safety tests).
+- Engine: `backend/illuminati/engine.py` (stdlib only, shipped in the APK, tests with fake models).
+
 ## 0.5.3 — 2026-12-20
 
 - Keyring made reliable: unlock first, then start the secrets service (the old one-step start left it

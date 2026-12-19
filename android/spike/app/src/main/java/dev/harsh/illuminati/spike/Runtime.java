@@ -169,6 +169,11 @@ final class Runtime {
         copyAsset("login_helper.py", "opt/illuminati/login_helper.py");
         copyAsset("safety_tests.py", "opt/illuminati/safety_tests.py");
         copyAsset("with-keyring", "opt/illuminati/with-keyring");
+        File pkg = new File(rootfs, "opt/illuminati/illuminati");
+        pkg.mkdirs();
+        new java.io.FileOutputStream(new File(pkg, "__init__.py")).close();
+        for (String f : new String[]{"engine.py", "budget.py", "states.py"})
+            copyAsset("council/illuminati/" + f, "opt/illuminati/illuminati/" + f);
         new File(rootfs, "opt/illuminati/with-keyring").setExecutable(true, false);
         copyAsset(Models.ASSET, "opt/illuminati/models.json");
         writeProfile();
