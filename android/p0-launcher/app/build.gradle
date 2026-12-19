@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.harsh.illuminati.p0'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dev.harsh.illuminati.p0'
+        minSdk 26
+        targetSdk 35
+        versionCode Integer.parseInt(System.getenv("BUILD_NUMBER") ?: "1")
+        versionName "0.1." + (System.getenv("BUILD_NUMBER") ?: "1")
+    }
+
+    // Fixed debug key so each new build installs over the previous one.
+    // Test-app only; the real Illuminati app will sign with a key stored as a GitHub secret.
+    signingConfigs {
+        p0debug {
+            storeFile rootProject.file('p0-debug.keystore')
+            storePassword 'android'
+            keyAlias 'p0debug'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.p0debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

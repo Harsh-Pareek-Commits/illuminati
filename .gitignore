@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Phase 0 raw outputs can contain account details: keep them on the phone
+phase0/results/*
+!phase0/results/.gitkeep
+
+# Secrets, never committed
+.env
+*.key
+*credentials*
+auth.json
+oauth_creds.json
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# OS
+.DS_Store

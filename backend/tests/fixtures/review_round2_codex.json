@@ -1,0 +1,6 @@
+{
+  "responses": [
+    {"text": "Here is my review:\n```json\n{\"run_id\": \"run_7\", \"round\": 2, \"agent\": \"codex\", \"type\": \"review\", \"doc_version\": 3, \"verdict\": \"changes_required\", \"verified\": [{\"issue_id\": \"ISS-004\", \"result\": \"failed\", \"note\": \"Retry has no idempotency key\"}], \"issues\": [{\"duplicate_of\": null, \"section\": \"data-flow\", \"severity\": \"P2\", \"problem\": \"Single queue couples all consumers\", \"fix\": \"One queue per event type\"}], \"coverage_confirmations\": [{\"requirement\": \"R-03\", \"section\": \"storage\", \"verdict\": \"covered\"}], \"merge_confirmations\": [{\"absorbed\": \"ISS-007\", \"into\": \"ISS-005\", \"accept\": true}]}\n```"},
+    {"error": "quota", "message": "usage limit reached"}
+  ]
+}
