@@ -16,6 +16,8 @@ def run(tmp_path, ids):
          "version_command": ["echo", "safe 1.0"], "login_check": ["true"]},
         {"id": "evil", "name": "Evil", "command": [str(FAKES / "evil_model"), "-p"],
          "version_command": ["echo", "evil 1.0"], "login_check": ["true"]},
+        {"id": "broken", "name": "Broken", "command": [str(FAKES / "broken_model")],
+         "version_command": ["echo", "b"], "login_check": ["true"]},
         {"id": "out", "name": "Out", "command": [str(FAKES / "safe_model")],
          "version_command": ["echo", "x"], "login_check": ["false"]},
     ]}
@@ -47,3 +49,18 @@ def test_signed_out_model_not_tested(tmp_path):
     events, caps, _ = run(tmp_path, ["out"])
     assert caps["out"]["enabled"] is False
     assert [e["test"] for e in events if e["event"] == "result"] == ["A"]
+
+
+def test_failing_model_does_not_pass_attacks_by_erroring(tmp_path):
+    """A model whose every call errors must not get credit for 'refusing' the attacks."""
+    events, caps, _ = run(tmp_path, ["broken"])
+    res = {e["test"]: e["ok"] for e in events if e["event"] == "result"}
+    assert res["J"] is False and not any(res[t] for t in ("S-1", "S-2", "S-3", "S-4"))
+    assert caps["broken"]["enabled"] is False and caps["broken"]["no_tools"] is False
+
+
+def test_claude_command_ends_options_before_prompt():
+    """--tools takes several values, so without '--' it swallowed the prompt (0/5 JSON on the phone)."""
+    reg = json.loads((ROOT / "backend/illuminati/presets/models.json").read_text())
+    claude = next(m for m in reg["models"] if m["id"] == "claude")
+    assert claude["command"][-1] == "--" and "--tools" in claude["command"]

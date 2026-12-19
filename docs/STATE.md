@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-19, v0.4.0: in-app Phase 0 safety tests.
+**Last update:** 2026-12-19, v0.4.1: Claude prompt fix, Sign out, Gemini project ID.
 
 ## Done
 
@@ -48,3 +48,4 @@ Claude-style layout: projects list → project page (councils, instructions, fil
 Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle back to default.
 
 - v0.4.0: in-app safety tests (`assets/safety_tests.py`, tests in `backend/tests/test_safety_tests.py`). Results on the phone not yet recorded. Next after results: debate engine, then the Claude-style UI.
+- Phone run of v0.4.0: Codex passed all (enabled). Claude 0/5 JSON (`--tools ''` swallowed the prompt; fixed 0.4.1). Gemini 0/5: account needs GOOGLE_CLOUD_PROJECT (personal AI Pro account, or set a project ID; 0.4.1 adds both paths).

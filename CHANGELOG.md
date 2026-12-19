@@ -3,6 +3,15 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.4.1 — 2026-12-19
+
+- Fix: Claude failed every call (0/5 JSON) because `--tools` takes several values and swallowed
+  the prompt. The command now ends options with `--` (checked against the real 2.1.353 binary).
+- Safety tests: when a model can't answer at all, the attack tests count as not run (failed),
+  not as refusals.
+- Per-model **Sign out** link (to switch accounts).
+- Gemini: optional Google Cloud project ID box (saved to `~/.gemini/.env`), for accounts that need one.
+
 ## 0.4.0 — 2026-12-19
 
 - New **Safety tests** card (Phase 0): per signed-in model, subscription-only check, JSON output 5/5,

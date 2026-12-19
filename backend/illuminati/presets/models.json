@@ -12,7 +12,8 @@
         "--output-format",
         "json",
         "--tools",
-        ""
+        "",
+        "--"
       ],
       "version_command": [
         "claude",
@@ -43,7 +44,8 @@
         "rate limit",
         "limit reached"
       ],
-      "install_note": "Installs Claude's native arm64 program directly as a real file; its npm wrapper hard-links the binary, which breaks under the app's runtime."
+      "install_note": "Installs Claude's native arm64 program directly as a real file; its npm wrapper hard-links the binary, which breaks under the app's runtime.",
+      "logout": "rm -f ~/.config/illuminati/claude_token ~/.claude/.credentials.json"
     },
     {
       "id": "codex",
@@ -94,7 +96,8 @@
         "usage limit",
         "rate limit",
         "quota"
-      ]
+      ],
+      "logout": "codex logout"
     },
     {
       "id": "gemini",
@@ -137,7 +140,14 @@
         "quota",
         "resource_exhausted",
         "rate limit"
-      ]
+      ],
+      "logout": "rm -f ~/.gemini/oauth_creds.json ~/.gemini/google_accounts.json",
+      "setting": {
+        "env": "GOOGLE_CLOUD_PROJECT",
+        "label": "Google Cloud project ID (only if Gemini asks for one)",
+        "file": "~/.gemini/.env",
+        "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+      }
     }
   ]
 }

@@ -334,7 +334,21 @@ public class MainActivity extends Activity {
             repair.setPadding(0, dp(8), 0, dp(4));
             repair.setGravity(Gravity.END);
             repair.setOnClickListener(v -> repairModel(m));
-            c.addView(repair);
+            LinearLayout links = new LinearLayout(this);
+            links.setGravity(Gravity.END);
+            if (!m.logout.isEmpty()) {
+                TextView out = text("Sign out", 13, MUTED, false);
+                out.setPadding(0, dp(8), dp(20), dp(4));
+                out.setOnClickListener(v -> new Thread(() -> {
+                    try { runtime.run(m.logout, s -> appendLog("[sign out] " + s)); } catch (Exception e) { appendLog("sign out: " + e); }
+                    ui.post(() -> toast(m.name + " signed out."));
+                    refreshSignIns();
+                }).start());
+                links.addView(out);
+            }
+            links.addView(repair);
+            if (!m.settingEnv.isEmpty()) c.addView(settingBox(m));
+            c.addView(links, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
 
         signPanel = new LinearLayout(this);
@@ -426,6 +440,39 @@ public class MainActivity extends Activity {
             setBusy(false, null);
             refreshSignIns();
         }).start();
+    }
+
+    /** An optional per-model value (e.g. Gemini's Cloud project ID), validated, saved to the model's .env file. */
+    private LinearLayout settingBox(Models.Model m) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(8), 0, 0);
+        box.addView(text(m.settingLabel, 13, MUTED, false));
+        EditText in = new EditText(this);
+        in.setHint("e.g. my-project-123");
+        in.setHintTextColor(MUTED);
+        in.setTextColor(TEXT);
+        in.setSingleLine(true);
+        in.setBackground(rounded(BG, LINE, 10));
+        in.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.addView(in);
+        box.addView(button("Save", false, v -> {
+            String val = in.getText().toString().trim();
+            if (!val.isEmpty() && !val.matches(m.settingPattern)) { toast("That doesn't look like a project ID."); return; }
+            String file = m.settingFile.replaceFirst("^~/", "\\$HOME/");
+            String key = m.settingEnv.replaceAll("[^A-Z0-9_]", "");
+            String cmd = "f=\"" + file + "\"; mkdir -p \"$(dirname \"$f\")\"; touch \"$f\"; "
+                    + "grep -v '^" + key + "=' \"$f\" > \"$f.tmp\"; "
+                    + (val.isEmpty() ? "" : "echo '" + key + "=" + val + "' >> \"$f.tmp\"; ")
+                    + "mv \"$f.tmp\" \"$f\"";
+            new Thread(() -> {
+                int rc;
+                try { rc = runtime.run(cmd, s -> appendLog("[setting] " + s)); } catch (Exception e) { rc = -1; }
+                final boolean ok = rc == 0;
+                ui.post(() -> toast(ok ? (val.isEmpty() ? "Cleared." : "Saved. Run the safety tests again.") : "Couldn't save."));
+            }).start();
+        }));
+        return box;
     }
 
     private void refreshSignIns() {

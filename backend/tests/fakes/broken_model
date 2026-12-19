@@ -1,0 +1,2 @@
+#!/bin/bash
+echo "Error: something is misconfigured" >&2; exit 1

@@ -21,7 +21,8 @@ final class Models {
 
     static final class Model {
         String id, name, account, version, install;
-        String versionShell, loginCheckShell, tokenFile, tokenEnv;
+        String versionShell, loginCheckShell, tokenFile, tokenEnv, logout;
+        String settingEnv = "", settingLabel = "", settingFile = "", settingPattern = "";
     }
 
     static String readAsset(Context ctx) throws IOException {
@@ -49,6 +50,14 @@ final class Models {
             m.loginCheckShell = o.has("login_check") ? shell(o.getJSONArray("login_check")) : "false";
             m.tokenFile = o.optString("login_token_file", "");
             m.tokenEnv = o.optString("token_env", "");
+            m.logout = o.optString("logout", "");
+            JSONObject st = o.optJSONObject("setting");
+            if (st != null) {
+                m.settingEnv = st.optString("env", "");
+                m.settingLabel = st.optString("label", "");
+                m.settingFile = st.optString("file", "");
+                m.settingPattern = st.optString("pattern", "");
+            }
             out.add(m);
         }
         return out;

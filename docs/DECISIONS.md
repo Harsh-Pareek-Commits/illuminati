@@ -32,3 +32,5 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-19 | Call budgets 6/12/18 (software), 5/10/16 (other types) | Writing the final pack is itself a model call |
 | 2026-12-19 | Only critic verification or the user can close an issue | Stops false convergence |
 | 2026-12-19 | Mock adapter + recorded responses for all routine tests | Zero subscription quota spent in development |
+| 2026-12-19 | Claude command ends with `--` after `--tools ''` | `--tools` is variadic; without `--` it consumed the prompt |
+| 2026-12-19 | Attack tests count as failed when the model can't answer | an erroring model must not pass security by accident (fail closed) |

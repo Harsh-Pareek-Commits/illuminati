@@ -43,6 +43,8 @@ class ModelEntry:
     login_env: dict[str, str] = field(default_factory=dict)  # extra env for the login
     login_prepare: str = ""            # shell run before the login
     login_quit: str = ""               # typed once signed in, for CLIs that stay open
+    logout: str = ""                   # shell that removes this model's sign-in (Sign out)
+    setting: dict[str, str] = field(default_factory=dict)  # optional user value: env, label, file, pattern
     login_token_pattern: str = ""      # regex of a token the login prints (saved, never shown)
     login_token_file: str = ""         # where that token is saved, 0600
     token_env: str = ""                # env var the shell profile exports the token as
