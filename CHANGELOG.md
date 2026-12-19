@@ -3,6 +3,16 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.5.0 — 2026-12-19
+
+- **Gemini now runs through Antigravity CLI** (`agy`). Google stopped Gemini CLI's Google sign-in for
+  personal, free and AI Pro accounts on 2026-06-18 (that was the "not eligible" error); Antigravity is
+  Google's replacement. Setup installs it with Google's script; sign-in pastes a code like Claude.
+- Antigravity keeps its sign-in in a Linux keyring, so each call starts a private keyring for that call only
+  (`/opt/illuminati/with-keyring`); nothing stays running.
+- Gemini CLI removed from the models (its project-ID box goes with it).
+- Unpinned models install once instead of every setup.
+
 ## 0.4.2 — 2026-12-19
 
 - Safety tests show a provider's real refusal reason (Gemini's was cut off) and, if it gives one,

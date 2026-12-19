@@ -100,40 +100,45 @@
       "logout": "codex logout"
     },
     {
-      "id": "gemini",
-      "name": "Gemini CLI",
-      "account": "Google account",
-      "version": "0.74.1",
-      "install": "(npm install -g --no-fund --no-audit @google/gemini-cli@0.74.1 || npm install -g --no-fund --no-audit --ignore-scripts @google/gemini-cli@0.74.1)",
+      "id": "antigravity",
+      "name": "Antigravity (Gemini)",
+      "account": "Google account (Gemini / AI Pro)",
+      "version": "",
+      "install": "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl ca-certificates tar gzip dbus gnome-keyring >/dev/null && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --skip-aliases --skip-path",
+      "install_note": "Google replaced Gemini CLI's Google sign-in with Antigravity CLI on 2026-06-18. Not on npm; the official script installs the latest build to ~/.local/bin/agy. Its sign-in lives in a keyring, started per call by /opt/illuminati/with-keyring. No documented way to stop self-updates or switch tools off: the safety tests record the tested version and must pass.",
       "command": [
-        "gemini",
+        "/opt/illuminati/with-keyring",
+        "agy",
         "--output-format",
         "json",
+        "--print-timeout",
+        "10m",
         "-p",
         "{prompt}"
       ],
       "version_command": [
-        "gemini",
+        "agy",
         "--version"
       ],
       "login_command": [
-        "gemini"
+        "/opt/illuminati/with-keyring",
+        "agy",
+        "login",
+        "--no-browser"
       ],
+      "login_marker": "~/.config/illuminati/antigravity_signed_in",
       "login_check": [
         "sh",
         "-c",
-        "test -s ~/.gemini/oauth_creds.json"
+        "test -e ~/.config/illuminati/antigravity_signed_in"
       ],
-      "login_env": {
-        "NO_BROWSER": "true"
-      },
-      "login_prepare": "mkdir -p ~/.gemini && python3 -c \"import json,os;p=os.path.expanduser('~/.gemini/settings.json');d=json.load(open(p)) if os.path.exists(p) else {};d.setdefault('security',{}).setdefault('auth',{})['selectedType']='oauth-personal';d.setdefault('general',{})['disableAutoUpdate']=True;json.dump(d,open(p,'w'),indent=2)\"",
-      "login_quit": "/quit",
       "cost": "free",
       "focus": "scale, cost, alternatives",
       "auth_error_patterns": [
-        "login required",
-        "invalid_grant",
+        "authentication required",
+        "not signed in",
+        "failed to retrieve token",
+        "keyring is locked",
         "unauthenticated"
       ],
       "quota_error_patterns": [
@@ -141,13 +146,7 @@
         "resource_exhausted",
         "rate limit"
       ],
-      "logout": "rm -f ~/.gemini/oauth_creds.json ~/.gemini/google_accounts.json",
-      "setting": {
-        "env": "GOOGLE_CLOUD_PROJECT",
-        "label": "Google Cloud project ID (only if Gemini asks for one)",
-        "file": "~/.gemini/.env",
-        "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
-      }
+      "logout": "/opt/illuminati/with-keyring agy logout; rm -f ~/.config/illuminati/antigravity_signed_in"
     }
   ]
 }

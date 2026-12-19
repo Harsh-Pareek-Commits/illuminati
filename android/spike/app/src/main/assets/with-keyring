@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs one command with a private D-Bus session and an unlocked GNOME keyring.
+# Antigravity CLI keeps its sign-in in the Linux Secret Service; the phone's runtime has none running.
+# The keyring file lives in app-private storage (~/.local/share/keyrings). Both daemons stop when the command ends.
+mkdir -p "$HOME/.local/share/keyrings" "$HOME/.cache"
+sock="$HOME/.cache/dbus-$$"
+DBUS_PID=$(dbus-daemon --session --address="unix:path=$sock" --fork --nopidfile --print-pid=1) || exit 70
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$sock"
+echo '' | gnome-keyring-daemon --foreground --unlock --components=secrets >/dev/null 2>&1 &
+KR_PID=$!
+i=0
+while [ $i -lt 50 ]; do  # the CLI treats a keyring slower than ~1 s as "signed out", so wait until it answers
+  dbus-send --session --print-reply --dest=org.freedesktop.secrets /org/freedesktop/secrets \
+    org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break
+  sleep 0.1; i=$((i + 1))
+done
+"$@"
+rc=$?
+kill "$KR_PID" "$DBUS_PID" 2>/dev/null
+rm -f "$sock"
+exit $rc

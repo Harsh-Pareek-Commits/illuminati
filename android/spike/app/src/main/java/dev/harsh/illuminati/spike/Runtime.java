@@ -168,6 +168,8 @@ final class Runtime {
         if (!isExtracted()) return;
         copyAsset("login_helper.py", "opt/illuminati/login_helper.py");
         copyAsset("safety_tests.py", "opt/illuminati/safety_tests.py");
+        copyAsset("with-keyring", "opt/illuminati/with-keyring");
+        new File(rootfs, "opt/illuminati/with-keyring").setExecutable(true, false);
         copyAsset(Models.ASSET, "opt/illuminati/models.json");
         writeProfile();
     }

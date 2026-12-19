@@ -535,6 +535,7 @@ public class MainActivity extends Activity {
         synchronized (signRaw) { signRaw.clear(); }
         new Thread(() -> {
             try {
+                runtime.refresh();
                 Process p = runtime.start("python3 /opt/illuminati/login_helper.py '" + m.id.replace("'", "") + "'");
                 signProc = p;
                 signInput = p.getOutputStream();
@@ -680,7 +681,9 @@ public class MainActivity extends Activity {
         for (Models.Model m : models) {
             String label = m.name + (m.version.isEmpty() ? "" : " " + m.version);
             // Reinstall only when missing or not the pinned version: repairs a CLI that moved or changed.
-            String have = m.version.isEmpty() ? "false" : "(" + m.versionShell + ") 2>/dev/null | grep -qF '" + m.version + "'";
+            // Pinned: reinstall unless that exact version is present. Unpinned (installer gives latest): install once.
+            String have = m.version.isEmpty() ? "command -v " + m.versionShell.split(" ")[0] + " >/dev/null"
+                    : "(" + m.versionShell + ") 2>/dev/null | grep -qF '" + m.version + "'";
             // After installing, prove it runs: a CLI that installs but won't start fails here, not at sign-in.
             st.add(new String[]{label, have + " || ((" + m.install + ") && " + m.versionShell + ")"});
             ch.add(new String[]{m.name, m.versionShell});

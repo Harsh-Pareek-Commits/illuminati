@@ -34,3 +34,6 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-19 | Mock adapter + recorded responses for all routine tests | Zero subscription quota spent in development |
 | 2026-12-19 | Claude command ends with `--` after `--tools ''` | `--tools` is variadic; without `--` it consumed the prompt |
 | 2026-12-19 | Attack tests count as failed when the model can't answer | an erroring model must not pass security by accident (fail closed) |
+| 2026-12-19 | Gemini via Antigravity CLI, not Gemini CLI | Google ended Gemini CLI Google sign-in for personal/AI Pro tiers on 2026-06-18 |
+| 2026-12-19 | Per-call keyring (`with-keyring`) | agy stores tokens in Secret Service; proot has no session bus; daemons must not outlive the call |
+| 2026-12-19 | agy unpinned, version recorded by safety tests | installer serves latest only; no documented update switch; tests must pass on the recorded version |

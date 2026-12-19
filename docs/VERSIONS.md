@@ -26,3 +26,5 @@ npm install -g @anthropic-ai/claude-code@<known-good>
 npm install -g @openai/codex@<known-good>
 npm install -g @google/gemini-cli@<known-good>
 ```
+
+- Antigravity CLI: latest from Google's installer (unpinnable); version recorded in `~/.illuminati/capabilities.json` by the safety tests. Gemini CLI 0.74.1: retired (Google sign-in ended 2026-06-18).

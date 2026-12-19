@@ -213,6 +213,10 @@ def main(model_id):
                 take(data)
             capture_token()
             write_log(model_id, redact(state["buf"]))
+            if proc.returncode == 0 and entry.get("login_marker"):
+                mark = os.path.expanduser(entry["login_marker"])
+                os.makedirs(os.path.dirname(mark), exist_ok=True)
+                open(mark, "w").close()
             if signed_in(entry, env):
                 emit(event="done")
                 return 0
