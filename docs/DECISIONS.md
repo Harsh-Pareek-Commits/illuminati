@@ -4,6 +4,8 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-19 | Claude installed from its native platform package straight to `/usr/local/bin/claude`, not via its npm wrapper | The wrapper hard-links the binary; faked hard links under proot broke on reinstall |
+| 2026-12-19 | `VERSION` + `CHANGELOG.md`; versionName `x.y.z (build N)`; APK `illuminati-spike-x.y.z-bN.apk` | User asked for app versioning |
 | 2026-12-19 | `NPM_CONFIG_PREFIX=/usr` set in the runtime's shell profile | npm reinstalled Claude without a `claude` command on PATH; a CLI must not be able to move npm's global prefix |
 | 2026-12-19 | Helper finds programs via `sh -c 'command -v'`, not Python's `shutil.which` | Same lookup as the checks that passed, so the two can't disagree |
 | 2026-12-19 | Setup step for a model = install then run its version command | An install that doesn't start must fail at setup, not at sign-in |

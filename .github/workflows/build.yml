@@ -3,9 +3,9 @@ name: build
 on:
   push:
     branches: [main]
-    paths: ["android/**", "backend/illuminati/presets/**", ".github/workflows/build.yml"]
+    paths: ["android/**", "backend/illuminati/presets/**", "VERSION", ".github/workflows/build.yml"]
   pull_request:
-    paths: ["android/**", "backend/illuminati/presets/**", ".github/workflows/build.yml"]
+    paths: ["android/**", "backend/illuminati/presets/**", "VERSION", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +38,7 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - name: Rename APK
         run: |
+          echo "APP_VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
           cp android/spike/app/build/outputs/apk/debug/app-debug.apk illuminati-spike.apk
           ls -lh illuminati-spike.apk
           unzip -l illuminati-spike.apk | grep -E 'lib/arm64-v8a|debian-rootfs'
@@ -51,7 +52,8 @@ jobs:
           mkdir apk-branch && cd apk-branch
           git init -q -b apk
           cp ../illuminati-spike.apk .
-          echo "Build #${{ github.run_number }} from ${GITHUB_SHA::7}" > BUILD.txt
+          cp illuminati-spike.apk "illuminati-spike-${APP_VERSION}-b${{ github.run_number }}.apk"
+          echo "Illuminati ${APP_VERSION} (build ${{ github.run_number }}) from ${GITHUB_SHA::7}" > BUILD.txt
           git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "APK build #${{ github.run_number }}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" apk
       - name: Publish to the latest-build release
@@ -59,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Build #${{ github.run_number }} from ${GITHUB_SHA::7}. Install over the previous version."
+          notes="Illuminati ${APP_VERSION} (build ${{ github.run_number }}) from ${GITHUB_SHA::7}. Install over the previous version. See CHANGELOG.md."
           if gh release view latest-build >/dev/null 2>&1; then
             gh release delete-asset latest-build illuminati-p0-launcher.apk -y 2>/dev/null || true
             gh release upload latest-build illuminati-spike.apk --clobber

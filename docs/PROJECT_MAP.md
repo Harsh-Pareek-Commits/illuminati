@@ -9,6 +9,8 @@ One line per file that matters. Read this before opening any code; open a file o
 | `AGENTS.md` | Rules for every agent and contributor (read order, scope, security, PRs) |
 | `CLAUDE.md` | Points to AGENTS.md |
 | `README.md` | What Illuminati is, layout, how to run tests |
+| `VERSION` | App version (semver); CI adds the build number |
+| `CHANGELOG.md` | One entry per version |
 | `.github/workflows/build.yml` | CI, on `android/**` changes: builds the spike APK; publishes it to the `apk` branch and the `latest-build` release |
 | `.github/workflows/backend.yml` | CI, on `backend/**` changes: backend tests |
 

@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-19, sign-in screens built (awaiting phone test).
+**Last update:** 2026-12-19, v0.3.0: Claude native install fix; app versioning.
 
 ## Done
 
@@ -35,6 +35,7 @@ Claude-style layout: projects list → project page (councils, instructions, fil
 - App is now registry-driven: models, installs, checks and sign-in all from `models.json`.
 - Build #13: Claude still "isn't installed" after setup. Root cause unknown (npm `claude` is a launcher; postinstall copies the native binary). Build #14: helper finds programs with the shell's own lookup (same as checks) and auto-prints diagnostics on a miss; setup proves each install runs; per-model Repair (reinstall + version + location).
 - Build #14 on phone: npm reinstalled Claude ("changed 2 packages") yet `claude: command not found`, so its command link went to a different npm prefix. Build #15 pins `NPM_CONFIG_PREFIX=/usr` in the shell profile; Repair prints npm prefix and ~/.npmrc.
+- Build #15 still failed. Root cause: Claude's npm postinstall **hard-links** its ~333 MB native binary; under proot `--link2symlink` the link is faked and broke on reinstall (dangling → "command not found"). v0.3.0 installs the native arm64 binary straight from the pinned `@anthropic-ai/claude-code-linux-arm64` package to `/usr/local/bin/claude` as a real file (tested here: 6 s, valid aarch64 ELF).
 
 ## Open problems
 

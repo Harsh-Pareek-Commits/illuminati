@@ -105,7 +105,9 @@ public class MainActivity extends Activity {
         page.setPadding(dp(20), dp(28), dp(20), dp(24));
 
         page.addView(text("Illuminati", 28, TEXT, true));
-        TextView sub = text("Runtime check", 15, GOLD, false);
+        String ver = "";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        TextView sub = text("Runtime check  \u00B7  v" + ver, 15, GOLD, false);
         sub.setPadding(0, 0, 0, dp(16));
         page.addView(sub);
 

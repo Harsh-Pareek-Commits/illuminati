@@ -2,6 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
+def appVersion = rootProject.file('../../VERSION').text.trim()
+def buildNumber = Integer.parseInt(System.getenv("BUILD_NUMBER") ?: "1")
+
 android {
     namespace 'dev.harsh.illuminati.spike'
     compileSdk 35
@@ -14,8 +17,9 @@ android {
         // This is the same choice F-Droid Termux makes. Sideloaded, so no store rule applies.
         //noinspection ExpiredTargetSdkVersion
         targetSdk 28
-        versionCode Integer.parseInt(System.getenv("BUILD_NUMBER") ?: "1")
-        versionName "0.2." + (System.getenv("BUILD_NUMBER") ?: "1")
+        // VERSION (semver) is the source of truth; CI's run number makes every build unique.
+        versionCode buildNumber
+        versionName "${appVersion} (build ${buildNumber})"
         ndk { abiFilters 'arm64-v8a' }
     }
 

@@ -37,6 +37,7 @@ class ModelEntry:
     cost: CostType = "subscription"
     account: str = ""                  # shown on the sign-in row, e.g. "ChatGPT account"
     version: str = ""                  # pinned, known-good version (install uses it)
+    install_note: str = ""             # why the install command is unusual, if it is
     focus: str = ""                    # one line used in the role prompt
     # Sign-in behaviour, all data (the helper has no model-specific code):
     login_env: dict[str, str] = field(default_factory=dict)  # extra env for the login

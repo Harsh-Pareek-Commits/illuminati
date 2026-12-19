@@ -1,0 +1,21 @@
+# Changelog
+
+Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
+Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
+
+## 0.3.0 — 2026-12-19
+
+- Claude Code installs its native arm64 program directly as a real file (its npm wrapper hard-links the binary, which broke under the runtime).
+- Models come from one registry file shared with the backend; the app names no model.
+- In-app sign-in for every model (link, device code, paste box, Press Enter), per-model Repair, self-diagnosing failures.
+- npm's global install location pinned; pinned CLI versions; setup proves each install runs.
+- App version shown in the header; APK named with version and build.
+
+## 0.2.0 — 2026-12-19
+
+- Self-contained runtime spike: Debian in app-private storage via proot, Node.js, Python and the three CLIs installed in-app. No Termux.
+- Dark UI, launcher icon, battery-exemption dialog, checks with timings.
+
+## 0.1.0 — 2026-12-19
+
+- Scaffold: Phase 0 Termux kit (superseded), backend skeleton with mocks, CI.

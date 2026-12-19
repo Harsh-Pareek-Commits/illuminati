@@ -45,6 +45,12 @@ Keep the memory files current: any commit that changes behavior, adds or moves a
 - Record capabilities from actual test results, never from assumptions or docs alone.
 - CLI versions are pinned in `docs/VERSIONS.md`. Upgrades are manual, one CLI at a time, with approval, followed by the auth, security, structured-output and compatibility tests. A failed upgrade is rolled back to the known-good version.
 
+## Versioning
+
+- `VERSION` holds the app version (semver). CI adds the build number: `0.3.0 (build 16)`.
+- Any user-visible change bumps `VERSION` (PATCH for fixes, MINOR for features, MAJOR for breaking changes) and adds a `CHANGELOG.md` entry in the same commit.
+- APKs are named `illuminati-spike-<version>-b<build>.apk`.
+
 ## Pull requests
 
 - Full self-review and a P1 safety check before opening a PR.
