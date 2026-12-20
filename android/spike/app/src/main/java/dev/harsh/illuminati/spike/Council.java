@@ -145,6 +145,7 @@ final class Council {
                 st.addMessage(chatId, f);
             } finally {
                 running.remove(chatId);
+                Store.get(app).markPlansStale();  // limits moved: Home re-reads them next time
                 status.remove(chatId);
                 thinking.remove(chatId);
                 if (wl.isHeld()) wl.release();
@@ -228,6 +229,33 @@ final class Council {
             Store.set(out, "rc", rc);
             Store.set(out, "lines", lines);
             ui.post(() -> cb.done(out));
+        }).start();
+    }
+
+    private volatile boolean refreshingPlans;
+
+    boolean refreshingPlans() { return refreshingPlans; }
+
+    /** Asks each model's own tool for plan and limits (rarely: on Home, after a debate, or on Refresh). */
+    void refreshPlans(List<String> ids, Runnable done) {
+        if (refreshingPlans || ids.isEmpty()) return;
+        refreshingPlans = true;
+        new Thread(() -> {
+            StringBuilder cmd = new StringBuilder("cd /opt/illuminati && python3 -m illuminati.usage");
+            for (String id : ids) cmd.append(" '").append(id.replaceAll("[^A-Za-z0-9_-]", "")).append("'");
+            try {
+                runtime.refresh();
+                runtime.run(cmd.toString(), line -> {
+                    try {
+                        JSONObject r = new JSONObject(line);
+                        if (r.has("model")) Store.get(app).setPlan(r.optString("model"), r);
+                    } catch (Exception ignored) { }
+                });
+            } catch (Exception ignored) {
+            } finally {
+                refreshingPlans = false;
+                ui.post(done);
+            }
         }).start();
     }
 

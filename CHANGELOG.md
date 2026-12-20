@@ -3,6 +3,16 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.9.1 — 2026-12-20
+
+- **Plans & limits** on Home: each model's plan (Pro, Plus, Max, AI Pro...) and every limit it reports (5-hour,
+  weekly, per model group) as bars with % left and reset time, plus today's calls and tokens. Read only through
+  each model's own official tool: Codex app-server (`account/read`, `account/rateLimits/read`), `agy usage`,
+  Claude Code's own `/status` and `/usage` screens. No sign-in token is read by the app. Refreshes on Home at most
+  every 10 minutes, after a debate, or on Refresh.
+- Fix: GitHub sign-in stuck at "Authenticate Git with your GitHub credentials? (Y/n)". gh now runs with
+  `GH_PROMPT_DISABLED=1` (no questions; git access is set up when you push).
+
 ## 0.9.0 — 2026-12-20
 
 - **Repo mode.** Sign in to GitHub in Settings (GitHub CLI, browser + one-time code), connect a repo to a project.

@@ -45,3 +45,5 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-20 | Repo mode via text edits (SEARCH/REPLACE), applied by Python on a branch; push/PR only on the user's tap | keeps the no-tools security model; user chose 'read and change code' |
 | 2026-12-20 | GitHub via `gh` (Debian 2.23) as registry `kind: tool` | device-code sign-in with gh's own OAuth app; no app registration; tools never join the council |
 | 2026-12-20 | Usage from CLI JSON only (tokens, Codex rate_limits); 'not reported' otherwise | user asked for usage and remaining; no guessing |
+| 2026-12-20 | Plan/limits only via each tool (Codex app-server, `agy usage`, Claude Code /status + /usage in a pty) | Anthropic and Google don't allow subscription tokens in third-party software; official tools only, low frequency |
+| 2026-12-20 | gh sign-in with GH_PROMPT_DISABLED=1 | its survey prompts ignored the app's Enter; non-interactive web flow prints URL + code |

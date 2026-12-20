@@ -256,48 +256,86 @@ public class HomeActivity extends Activity implements Council.Listener {
         return scroll(page);
     }
 
-    /** Today's calls and tokens per model, and how much of the plan is left where the model reports it. */
+    /** Plan and limits per model (from each model's own tool), plus today's calls and tokens. */
     private View usageCard(List<String> ids) {
         LinearLayout c = card(20);
-        c.addView(label("USAGE TODAY"));
+        LinearLayout head = row();
+        head.addView(label("PLANS & LIMITS"), weight());
+        long at = store.plansAt();
+        boolean busy = council.refreshingPlans();
+        TextView refresh = sans(busy ? "Checking\u2026" : "Refresh", 13, GOLD, Theme.sansMedium());
+        refresh.setPadding(dp(10), dp(4), 0, dp(4));
+        refresh.setOnClickListener(v -> { if (!council.refreshingPlans()) council.refreshPlans(ids, this::plansRefreshed); show(false); });
+        head.addView(refresh);
+        c.addView(head);
+        if (at > 0 && !busy) {
+            long min = (System.currentTimeMillis() - at) / 60000;
+            c.addView(gap(sans("Checked " + (min < 1 ? "just now" : min < 60 ? min + " min ago" : (min / 60) + " h ago"),
+                    11.5f, MUTED, Theme.sans()), 2, 0));
+        }
         for (String id : ids) {
+            JSONObject p = store.plan(id);
             JSONObject u = store.usage(id);
             String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
             boolean fresh = today.equals(u.optString("day"));
             int calls = fresh ? u.optInt("calls") : 0;
             long tokens = fresh ? u.optLong("input") + u.optLong("output") : 0;
+
             LinearLayout r = row();
-            r.setPadding(0, dp(12), 0, 0);
+            r.setPadding(0, dp(14), 0, 0);
             r.setGravity(Gravity.TOP);
             r.addView(Theme.avatar(this, nice(id), color(id), 28), new LinearLayout.LayoutParams(dp(28), dp(28)));
             LinearLayout col = column();
             col.setPadding(dp(12), 0, 0, 0);
             LinearLayout top = row();
-            top.addView(sans(nice(id), 14.5f, TEXT, Theme.sansMedium()), weight());
-            top.addView(sans(calls + (calls == 1 ? " call" : " calls") + (tokens > 0 ? "  \u00B7  " + compact(tokens) + " tokens" : ""),
-                    12.5f, MUTED, Theme.sans()));
+            top.addView(sans(nice(id), 14.5f, TEXT, Theme.sansMedium()));
+            String plan = p.optString("plan", "");
+            if (!plan.isEmpty() && !"null".equals(plan)) {
+                TextView chip = sans(plan, 11, GOLD, Theme.sansBold());
+                chip.setPadding(dp(8), dp(2), dp(8), dp(2));
+                chip.setBackground(Theme.rounded(this, GOLD_DIM, 0, 8));
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                cl.leftMargin = dp(8);
+                top.addView(chip, cl);
+            }
+            top.addView(spacer(), spacerParams());
+            top.addView(sans(calls + (calls == 1 ? " call" : " calls") + (tokens > 0 ? " \u00B7 " + compact(tokens) : "") + " today",
+                    12, MUTED, Theme.sans()));
             col.addView(top);
-            JSONArray lim = u.optJSONArray("limits");
-            if (lim != null && lim.length() > 0) {
-                for (int i = 0; i < lim.length(); i++) {
-                    JSONObject l = lim.optJSONObject(i);
-                    double used = l.optDouble("used_percent", -1);
-                    if (used < 0) continue;
-                    int left = (int) Math.max(0, Math.round(100 - used));
-                    col.addView(gap(limitBar(left, windowName(l.optInt("window_minutes")) + ": " + left + "% left"
-                            + resetText(l.opt("resets_at"))), 8, 0));
+            JSONArray limits = p.optJSONArray("limits");
+            JSONArray lines = p.optJSONArray("lines");
+            if (limits != null && limits.length() > 0) {
+                for (int i = 0; i < limits.length(); i++) {
+                    JSONObject l = limits.optJSONObject(i);
+                    int left = l.optInt("left", -1);
+                    if (left < 0) continue;
+                    String when = l.isNull("resets_at") ? l.optString("detail") : resetText(l.opt("resets_at")).replace("  \u00B7  ", "");
+                    col.addView(gap(limitBar(left, l.optString("name") + "  \u00B7  " + left + "% left"
+                            + (when.isEmpty() ? "" : "  \u00B7  " + when)), 8, 0));
                 }
-                long ageMin = (System.currentTimeMillis() - u.optLong("limitsAt")) / 60000;
-                if (ageMin >= 1) col.addView(gap(sans("as of " + (ageMin < 60 ? ageMin + " min" : ageMin / 60 + " h") + " ago",
-                        11.5f, MUTED, Theme.sans()), 3, 0));
+            } else if (lines != null && lines.length() > 0) {
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < lines.length(); i++) b.append(i == 0 ? "" : "\n").append(lines.optString(i));
+                TextView t = sans(b.toString(), 12, SOFT, Theme.sans());
+                t.setTypeface(Typeface.MONOSPACE);
+                col.addView(gap(t, 6, 0));
+            } else if (!p.optString("error").isEmpty() && !p.isNull("error")) {
+                col.addView(gap(sans("Couldn't read limits: " + p.optString("error"), 12, MUTED, Theme.sans()), 4, 0));
+            } else if (p.length() == 0) {
+                col.addView(gap(sans(busy ? "Checking\u2026" : "Tap Refresh to check plan and limits", 12, MUTED, Theme.sans()), 4, 0));
             } else {
-                col.addView(gap(sans("Plan limit: not reported by " + nice(id), 12, MUTED, Theme.sans()), 3, 0));
+                col.addView(gap(sans("No limits reported by " + nice(id), 12, MUTED, Theme.sans()), 4, 0));
             }
             r.addView(col, weight());
             c.addView(r);
         }
+        if (!busy && (at == 0 || System.currentTimeMillis() - at > 10 * 60_000)) {
+            council.refreshPlans(ids, this::plansRefreshed);  // stale: check once now (never more than every 10 min)
+        }
         return c;
     }
+
+    private void plansRefreshed() { if (screen == Screen.PROJECTS) show(false); }
 
     private View limitBar(int leftPercent, String label) {
         LinearLayout col = column();

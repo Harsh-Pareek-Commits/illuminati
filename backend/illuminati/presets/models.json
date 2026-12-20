@@ -158,7 +158,7 @@
       "account": "GitHub account (for repo projects)",
       "version": "2.23.0",
       "install": "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends gh git >/dev/null",
-      "install_note": "GitHub CLI from Debian bookworm. Only the app uses it (clone, pull, push, pull requests); it never takes part in the council, and the safety tests check that no model can print its token.",
+      "install_note": "GitHub CLI from Debian bookworm. Only the app uses it (clone, pull, push, pull requests); it never takes part in the council, and the safety tests check that no model can print its token. Sign-in runs with GH_PROMPT_DISABLED=1: gh's interactive questions ('Authenticate Git...?') don't take the app's Enter, so they are skipped; git access is set up at push time (gh auth setup-git).",
       "command": [
         "gh"
       ],
@@ -177,12 +177,9 @@
         "-w"
       ],
       "login_env": {
-        "BROWSER": "true"
+        "BROWSER": "true",
+        "GH_PROMPT_DISABLED": "1"
       },
-      "login_auto_enter": [
-        "Press Enter to open",
-        "Authenticate Git with your GitHub credentials"
-      ],
       "login_check": [
         "gh",
         "auth",

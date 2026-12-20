@@ -1,0 +1,321 @@
+"""Plan and remaining limits per model, read only through each model's own official tool.
+
+    python3 -m illuminati.usage claude codex antigravity     -> one JSON line per model
+
+Output per model: {"model", "plan", "limits": [{"name", "left", "resets_at", "detail"}], "lines", "error", "source"}
+  left       = percent left (0-100), or null when only text is known
+  resets_at  = Unix seconds, or null
+  lines      = the tool's own text rows, shown as they are when they can't be parsed into bars
+
+Never guesses: anything the tool doesn't report stays null. No sign-in token is read or sent by this code;
+each tool uses its own sign-in. Called rarely (on open, after a debate, or on Refresh), never in a loop.
+Standard library only.
+"""
+import json
+import os
+import pty
+import re
+import select
+import subprocess
+import sys
+import time
+
+ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>]")
+KEYRING = "/opt/illuminati/with-keyring"
+HOME = os.path.expanduser("~")
+
+
+def window_name(minutes):
+    if not minutes:
+        return "Limit"
+    if minutes % 10080 == 0:
+        return "Weekly limit" if minutes == 10080 else f"{minutes // 10080}-week limit"
+    if minutes % 1440 == 0:
+        return "Daily limit" if minutes == 1440 else f"{minutes // 1440}-day limit"
+    if minutes % 60 == 0:
+        return f"{minutes // 60}-hour limit"
+    return f"{minutes}-minute limit"
+
+
+def nice_plan(p):
+    if not p:
+        return None
+    p = str(p).replace("_", " ").replace("-", " ").strip()
+    known = {"plus": "Plus", "pro": "Pro", "free": "Free", "team": "Team", "business": "Business",
+             "enterprise": "Enterprise", "edu": "Edu", "max": "Max", "prolite": "Pro Lite"}
+    return known.get(p.lower(), p[:1].upper() + p[1:])
+
+
+# ---------- Codex: official app-server JSON-RPC (account/read, account/rateLimits/read) ----------
+
+def parse_codex(account, limits):
+    out = {"plan": None, "limits": []}
+    acc = (account or {}).get("account") or {}
+    out["plan"] = nice_plan(acc.get("planType"))
+    rl = limits or {}
+    buckets = []
+    by_id = rl.get("rateLimitsByLimitId") or {}
+    if by_id:
+        buckets = list(by_id.values())
+    elif rl.get("rateLimits"):
+        buckets = [rl["rateLimits"]]
+    for b in buckets:
+        if not isinstance(b, dict):
+            continue
+        out["plan"] = out["plan"] or nice_plan(b.get("planType"))
+        label = b.get("limitName") or ""
+        for key in ("primary", "secondary"):
+            w = b.get(key)
+            if not isinstance(w, dict) or not isinstance(w.get("usedPercent"), (int, float)):
+                continue
+            name = window_name(w.get("windowDurationMins"))
+            if label and len(buckets) > 1:
+                name = f"{label} · {name}"
+            out["limits"].append({"name": name, "left": max(0, min(100, round(100 - w["usedPercent"]))),
+                                  "resets_at": w.get("resetsAt"), "detail": ""})
+    return out
+
+
+def read_codex():
+    p = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, bufsize=1)
+
+    def send(obj):
+        p.stdin.write(json.dumps(obj) + "\n")
+        p.stdin.flush()
+
+    answers, deadline = {}, time.time() + 25
+    try:
+        send({"method": "initialize", "id": 1, "params": {
+            "clientInfo": {"name": "illuminati", "title": "Illuminati", "version": "0.9"}}})
+        sent_rest = False
+        while time.time() < deadline and not {2, 3} <= set(answers):
+            r, _, _ = select.select([p.stdout], [], [], 1)
+            if not r:
+                continue
+            line = p.stdout.readline()
+            if not line:
+                break
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if "id" in msg and ("result" in msg or "error" in msg):
+                answers[msg["id"]] = msg
+                if msg["id"] == 1 and not sent_rest:
+                    sent_rest = True
+                    send({"method": "initialized"})
+                    send({"method": "account/read", "id": 2, "params": {}})
+                    send({"method": "account/rateLimits/read", "id": 3})
+    finally:
+        p.kill()
+    if 1 not in answers:
+        raise RuntimeError("Codex didn't answer")
+    res = parse_codex((answers.get(2) or {}).get("result"), (answers.get(3) or {}).get("result"))
+    err = (answers.get(3) or {}).get("error")
+    if err and not res["limits"]:
+        res["error"] = str(err.get("message", err))[:200]
+    return res
+
+
+# ---------- Antigravity: official `agy usage` ----------
+
+PCT_LEFT = ("remainingPercent", "remaining_percent", "percentRemaining", "percent_remaining", "leftPercent")
+FRACTION_LEFT = ("remainingFraction", "remaining_fraction")
+PCT_USED = ("usedPercent", "used_percent", "utilization", "percentUsed")
+NAME_KEYS = ("modelGroup", "model_group", "group", "groupName", "displayName", "label", "name", "model")
+WINDOW_KEYS = ("window", "limitType", "limit_type", "period", "quotaType", "type", "limit")
+RESET_KEYS = ("resetTime", "resetsAt", "resets_at", "reset_time", "resetAt", "reset")
+PLAN_KEYS = ("plan", "planType", "plan_type", "tier", "userTier", "subscription", "subscriptionTier")
+
+
+def to_epoch(v):
+    if isinstance(v, (int, float)):
+        return int(v / 1000) if v > 10_000_000_000 else int(v)
+    if isinstance(v, str):
+        try:
+            from datetime import datetime
+            return int(datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            return None
+    return None
+
+
+def parse_quota_json(doc):
+    """Generic: any object that carries a percent left/used becomes a limit row, named from nearby keys."""
+    out = {"plan": None, "limits": []}
+
+    def walk(v, parent_name=""):
+        if isinstance(v, dict):
+            for k in PLAN_KEYS:
+                if isinstance(v.get(k), str) and not out["plan"]:
+                    out["plan"] = nice_plan(v[k])
+            name = next((str(v[k]) for k in NAME_KEYS if isinstance(v.get(k), str)), parent_name)
+            left = None
+            for k in PCT_LEFT:
+                if isinstance(v.get(k), (int, float)):
+                    left = v[k]
+            for k in FRACTION_LEFT:
+                if isinstance(v.get(k), (int, float)):
+                    left = v[k] * 100
+            for k in PCT_USED:
+                if left is None and isinstance(v.get(k), (int, float)):
+                    left = 100 - v[k]
+            if left is not None:
+                window = next((str(v[k]) for k in WINDOW_KEYS if isinstance(v.get(k), str) and v.get(k) != name), "")
+                label = " · ".join(x for x in (name, window.replace("_", " ").lower()) if x) or "Limit"
+                reset = next((to_epoch(v[k]) for k in RESET_KEYS if k in v), None)
+                out["limits"].append({"name": label, "left": max(0, min(100, round(left))), "resets_at": reset,
+                                      "detail": ""})
+            for k, x in v.items():
+                walk(x, name)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, parent_name)
+
+    walk(doc)
+    return out
+
+
+def clean_lines(text, keep=lambda l: True, limit=14):
+    lines = []
+    for raw in ANSI.sub("", text).replace("\r", "\n").split("\n"):
+        line = re.sub(r"[│┃┆┊╎║|]+", " ", raw)
+        line = re.sub(r"[─━═┄┈╌]{2,}|[╭╮╰╯┌┐└┘├┤]", "", line)
+        line = re.sub(r"\s{2,}", "  ", line).strip()
+        if len(line) > 2 and keep(line) and line not in lines:
+            lines.append(line[:120])
+    return lines[:limit]
+
+
+def read_antigravity():
+    base = [KEYRING] if os.path.exists(KEYRING) else []
+    p = subprocess.run(base + ["agy", "usage", "--json"], capture_output=True, text=True, timeout=60)
+    if p.returncode == 0:
+        try:
+            res = parse_quota_json(json.loads(p.stdout))
+            if res["limits"]:
+                return res
+        except ValueError:
+            pass
+    t = subprocess.run(base + ["agy", "usage"], capture_output=True, text=True, timeout=60)
+    lines = clean_lines(t.stdout)
+    if not lines:
+        raise RuntimeError((t.stderr or p.stderr or "no output").strip()[-200:])
+    plan = next((m.group(1) for l in lines for m in [re.search(r"(?i)plan[:\s]+([A-Za-z][\w ]{1,20})", l)] if m), None)
+    return {"plan": nice_plan(plan), "limits": [], "lines": lines}
+
+
+# ---------- Claude: Claude Code's own /usage and /status screens ----------
+
+CLAUDE_DIR = os.path.join(HOME, ".illuminati", "usage-claude")
+USAGE_LINE = re.compile(r"(?i)(\d{1,3})\s*%\s*(used|left|remaining)")
+
+
+def prepare_claude():
+    """First interactive start would show onboarding and a folder-trust question; answer them in config."""
+    os.makedirs(CLAUDE_DIR, exist_ok=True)
+    path = os.path.join(HOME, ".claude.json")
+    try:
+        with open(path) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        cfg = {}
+    cfg.setdefault("hasCompletedOnboarding", True)
+    cfg.setdefault("theme", "dark")
+    cfg.setdefault("projects", {}).setdefault(CLAUDE_DIR, {})["hasTrustDialogAccepted"] = True
+    with open(path, "w") as f:
+        json.dump(cfg, f)
+
+
+def pty_session(argv, steps, cwd, total=30):
+    """Runs an interactive CLI in a terminal, typing each (delay, keys) step; returns all screen text."""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(cwd)
+        os.environ["TERM"] = "xterm-256color"
+        os.environ["COLUMNS"], os.environ["LINES"] = "110", "50"
+        os.execvp(argv[0], argv)
+    buf, start, i = b"", time.time(), 0
+    next_at = start + steps[0][0] if steps else None
+    try:
+        while time.time() - start < total:
+            r, _, _ = select.select([fd], [], [], 0.2)
+            if r:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                buf += chunk
+            if next_at and time.time() >= next_at:
+                os.write(fd, steps[i][1].encode())
+                i += 1
+                next_at = time.time() + steps[i][0] if i < len(steps) else None
+                if next_at is None:
+                    total = min(total, time.time() - start + 6)
+    finally:
+        try:
+            os.kill(pid, 9)
+            os.waitpid(pid, 0)
+        except OSError:
+            pass
+    return buf.decode("utf-8", "replace")
+
+
+def parse_claude_screen(text):
+    out = {"plan": None, "limits": [], "lines": []}
+    lines = clean_lines(text, limit=200)
+    m = next((re.search(r"(?i)\bclaude\s+(max|pro|team|enterprise|free)\b", l) for l in lines
+              if re.search(r"(?i)\bclaude\s+(max|pro|team|enterprise|free)\b", l)), None)
+    if m:
+        out["plan"] = nice_plan(m.group(1))
+    for k, l in enumerate(lines):
+        u = USAGE_LINE.search(l)
+        if not u:
+            continue
+        pct = int(u.group(1))
+        left = 100 - pct if u.group(2).lower() == "used" else pct
+        label = re.sub(r"[█▉▊▋▌▍▎▏░▒▓■□]+", "", l[:u.start()]).strip(" :·-") or \
+            (re.sub(r"[█▉▊▋▌▍▎▏░▒▓■□]+", "", lines[k - 1]).strip(" :·-") if k else "")
+        reset = next((r for r in lines[k:k + 3] if re.search(r"(?i)reset", r)), "")
+        out["limits"].append({"name": (label or "Limit")[:60], "left": max(0, min(100, left)), "resets_at": None,
+                              "detail": re.sub(r"(?i).*?(resets?)", r"\1", reset).strip()[:60] if reset else ""})
+    if not out["limits"]:
+        out["lines"] = [l for l in lines if re.search(r"(?i)usage|limit|session|week|reset|%", l)][:10]
+    return out
+
+
+def read_claude():
+    prepare_claude()
+    screen = pty_session(["claude"], [(5, "/status\r"), (4, "\x1b"), (1.5, "/usage\r"), (5, "\x1b"),
+                                      (1, "/exit\r")], CLAUDE_DIR, total=28)
+    res = parse_claude_screen(screen)
+    if not res["limits"] and not res["lines"]:
+        raise RuntimeError("Claude Code didn't show its usage screen")
+    return res
+
+
+READERS = {"codex": (read_codex, "Codex app-server"), "antigravity": (read_antigravity, "agy usage"),
+           "claude": (read_claude, "Claude Code /usage")}
+
+
+def main(ids):
+    for mid in ids:
+        out = {"model": mid, "plan": None, "limits": [], "lines": [], "error": None}
+        reader = READERS.get(mid)
+        if not reader:
+            out["error"] = "This model has no usage reader yet."
+        else:
+            out["source"] = reader[1]
+            try:
+                out.update(reader[0]())
+            except Exception as e:  # reported per model, others still run
+                out["error"] = str(e)[:240]
+        out["checked_at"] = int(time.time())
+        print(json.dumps(out), flush=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

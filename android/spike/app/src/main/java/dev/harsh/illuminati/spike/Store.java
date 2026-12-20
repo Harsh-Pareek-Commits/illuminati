@@ -211,6 +211,25 @@ final class Store {
         save();
     }
 
+    /** The newest plan-and-limits report for a model (from its own tool). */
+    synchronized void setPlan(String model, JSONObject report) {
+        JSONObject all = root.optJSONObject("plans");
+        if (all == null) { all = new JSONObject(); set(root, "plans", all); }
+        set(all, model, report);
+        set(root, "plansAt", System.currentTimeMillis());
+        save();
+    }
+
+    synchronized JSONObject plan(String model) {
+        JSONObject all = root.optJSONObject("plans");
+        JSONObject p = all == null ? null : all.optJSONObject(model);
+        try { return p == null ? new JSONObject() : new JSONObject(p.toString()); } catch (JSONException e) { return new JSONObject(); }
+    }
+
+    synchronized long plansAt() { return root.optLong("plansAt"); }
+
+    synchronized void markPlansStale() { set(root, "plansAt", 0L); save(); }
+
     synchronized JSONObject usage(String model) {
         JSONObject all = root.optJSONObject("usage");
         JSONObject u = all == null ? null : all.optJSONObject(model);
