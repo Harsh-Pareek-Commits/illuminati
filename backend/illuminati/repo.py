@@ -46,8 +46,9 @@ class EditError(Exception):
     pass
 
 
-def git(repo, *args, check=True):
-    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+def git(repo, *args, check=True, timeout=None):
+    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, timeout=timeout,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})  # never wait on a password prompt
     if check and p.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[-400:]}")
     return p.stdout
@@ -285,7 +286,71 @@ def diff(repo, base, context=6):
     return d, files
 
 
-# ---------- CLI for the app (clone / pull / push / pr) ----------
+# ---------- keeping the phone's copy current ----------
+
+FETCH_TIMEOUT = 60  # seconds: a chat waits on this, so a dead network must not hang it
+
+
+def _fetch(repo, branch):
+    spec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+    try:
+        git(repo, "fetch", "-q", "origin", spec, timeout=FETCH_TIMEOUT)
+    except RuntimeError:
+        # A private repo may need gh's credential helper; set it up and try once more.
+        try:
+            subprocess.run(["gh", "auth", "setup-git"], capture_output=True, check=False, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        git(repo, "fetch", "-q", "origin", spec, timeout=FETCH_TIMEOUT)
+
+
+def sync(repo, switch=True):
+    """Bring the default branch up to date with GitHub without ever losing or moving local work.
+
+    - Fetches the default branch (a no-op transfer when nothing changed).
+    - On the default branch with a clean tree: fast-forwards it.
+    - On a council branch: moves the default branch's ref forward without touching files. With switch=True
+      and a clean tree (the change was pushed, or there was none), checks the default branch out so the
+      council reads the newest code. A tree with unpushed changes is never switched or merged.
+    - Never merges anything that isn't a fast-forward.
+    Returns facts for the app: changed, new (commit count), head, branch, on (branch checked out), note.
+    """
+    b = default_branch(repo)
+    _fetch(repo, b)
+    remote = git(repo, "rev-parse", f"refs/remotes/origin/{b}").strip()
+    local = git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{b}", check=False).strip()
+    current = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    dirty = bool(git(repo, "status", "--porcelain").strip())
+    note = ""
+    new = 0
+    if local and local != remote:
+        if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", local, remote],
+                          capture_output=True).returncode != 0:
+            note = f"Your phone's {b} has commits GitHub doesn't, so it was left as it is."
+        else:
+            new = int(git(repo, "rev-list", "--count", f"{local}..{remote}").strip() or 0)
+            if current == b:
+                if dirty:
+                    note = "There are uncommitted edits, so the new commits weren't applied yet."
+                    new = 0
+                else:
+                    git(repo, "merge", "-q", "--ff-only", remote)
+            else:
+                git(repo, "update-ref", f"refs/heads/{b}", remote, local)  # moves only if still at local
+    elif not local:
+        git(repo, "branch", "-q", b, remote)
+        new = 0
+    if current != b:
+        if switch and not dirty and current.startswith("illuminati/"):
+            git(repo, "checkout", "-q", b)
+            current = b
+        elif dirty:
+            note = note or f"Your unpushed change on {current} is still checked out; {b} is up to date underneath."
+    head = git(repo, "log", "-1", "--format=%h %s", b).strip()
+    return {"ok": True, "branch": b, "on": current, "changed": new > 0, "new": new, "head": head, "note": note}
+
+
+# ---------- CLI for the app (clone / pull / sync / push / pr) ----------
 
 def main(argv):
     cmd = argv[0]
@@ -294,11 +359,8 @@ def main(argv):
         if cmd == "clone":          # clone OWNER/REPO DIR
             subprocess.run(["gh", "repo", "clone", argv[1], argv[2], "--", "--depth", "200"], check=True)
             out = {"ok": True, "branch": default_branch(argv[2])}
-        elif cmd == "pull":         # pull DIR
-            b = default_branch(argv[1])
-            git(argv[1], "checkout", "-q", b)
-            git(argv[1], "pull", "-q", "--ff-only")
-            out = {"ok": True, "branch": b, "head": git(argv[1], "log", "-1", "--format=%h %s").strip()}
+        elif cmd in ("pull", "sync"):  # sync DIR [--stay]: fetch, fast-forward, never lose local work
+            out = sync(argv[1], switch="--stay" not in argv[2:])
         elif cmd == "push":         # push DIR BRANCH MESSAGE
             repo, branch, msg = argv[1], argv[2], argv[3]
             git(repo, "checkout", "-q", branch)
@@ -319,7 +381,7 @@ def main(argv):
         else:
             out = {"ok": False, "error": f"unknown command {cmd}"}
     except Exception as e:  # reported to the app as one JSON line
-        out = {"ok": False, "error": str(e)[-500:]}
+        out = {"ok": False, "error": ("timed out" if isinstance(e, subprocess.TimeoutExpired) else str(e))[-500:]}
     print(json.dumps(out))
 
 

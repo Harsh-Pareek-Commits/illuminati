@@ -79,9 +79,21 @@ final class Store {
     synchronized void setRepo(String id, String repo, String path, String branch) {
         JSONObject p = project(id);
         if (p == null) return;
-        if (repo == null) { p.remove("repo"); p.remove("repoPath"); p.remove("branch"); }
+        if (repo == null) { p.remove("repo"); p.remove("repoPath"); p.remove("branch"); p.remove("sync"); }
         else { set(p, "repo", repo); set(p, "repoPath", path); set(p, "branch", branch); }
         save();
+    }
+
+    /** The last auto-sync result for every project using this repo copy (shown on the code card and in chats). */
+    synchronized void setSync(String repoPath, JSONObject result) {
+        if (repoPath == null || repoPath.isEmpty()) return;
+        boolean any = false;
+        for (JSONObject p : projects()) {
+            if (!repoPath.equals(p.optString("repoPath"))) continue;
+            set(p, "sync", result);
+            any = true;
+        }
+        if (any) save();
     }
 
     synchronized void deleteProject(String id) {

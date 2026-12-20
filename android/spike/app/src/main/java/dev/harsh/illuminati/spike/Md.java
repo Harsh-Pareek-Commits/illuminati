@@ -22,15 +22,16 @@ import io.noties.markwon.ext.tables.TableTheme;
  */
 final class Md {
     private static Markwon markwon;
+    private static String builtFor;  // the palette it was built with; a change in Settings rebuilds it
 
     static void render(TextView view, String markdown) {
         get(view.getContext()).setMarkdown(view, markdown == null ? "" : markdown.trim());
     }
 
     private static synchronized Markwon get(Context c) {
-        if (markwon != null) return markwon;
+        if (markwon != null && Theme.current().equals(builtFor)) return markwon;
         Context app = c.getApplicationContext();
-        Theme.init(app);
+        builtFor = Theme.current();
         TableTheme table = TableTheme.buildWithDefaults(app)
                 .tableBorderColor(Theme.LINE)
                 .tableBorderWidth(Theme.dp(app, 1))

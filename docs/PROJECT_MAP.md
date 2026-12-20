@@ -35,7 +35,7 @@ One line per file that matters. Read this before opening any code; open a file o
 | `app/src/main/assets/login_helper.py` | Generic sign-in helper (in runtime, stdlib): runs any registry entry's login in a hidden pty, JSON lines over stdin/stdout (no port), saves tokens 0600, hides secrets. No model-specific code |
 | `.../spike/Models.java` | Loads the model registry asset; quotes argv into shell commands |
 | `.../spike/MainActivity.java` | Spike UI (dark cards). `buildPlan()` makes setup steps (base + one pinned install per model) and checks from the registry; sign-in rows per model; diagnostics; log. Names no model |
-| `app/src/main/res/` | Launcher icon (eye in triangle, adaptive), colours |
+| `app/src/main/res/` | Launcher icon (eye in triangle, adaptive), colours, `values/styles.xml` (black window, dialog style), `drawable/dialog_bg.xml` |
 | `spike-debug.keystore` | Debug signing key (spike only, password `android`) |
 
 ## backend/ (Python, tested with mocks only)
@@ -63,7 +63,9 @@ Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move
 - `android/.../Store.java` — projects/chats/messages/settings in `filesDir/store.json` (atomic writes).
 - `android/.../Council.java` — app-wide runner; one engine process per chat; saves events as messages.
 - `android/.../MainActivity.java` — now "Settings": setup, sign-in, safety tests, diagnostics.
-- `android/.../Theme.java` — palette, fonts (assets/fonts: Inter, Source Serif 4), avatars; used by HomeActivity and Settings.
+- `android/.../Theme.java` — two palettes (Black default, Warm) chosen in Settings → Appearance (`theme` setting), fonts (assets/fonts: Inter, Source Serif 4), avatars, `icon()`; used by every screen.
+- `android/.../Icons.java` — line icons drawn in code on a 24-unit grid (back, settings, send, stop, sync, code, branch, copy, share…).
 - `android/.../Md.java` — Markwon setup (theme, tables, serif bold/italic). `Theme.FontSpan` is shared.
-- `backend/illuminati/repo.py` — repo mode: docs/tree/file bundle for prompts, edit-block parse + safe all-or-nothing apply, branch + diff, CLI (clone/pull/push/pr) used by the app via `Council.repoCommand`.
+- `backend/illuminati/repo.py` — repo mode: docs/tree/file bundle for prompts, edit-block parse + safe all-or-nothing apply, branch + diff, CLI (clone/sync/push/pr) used by the app. `sync` = fetch + fast-forward that never moves local work (tests: `tests/test_repo_sync.py`).
+- `android/.../Council.java` also syncs repos: `syncRepo` (HomeActivity's 2-minute ticker while open), `syncNow` (one per repo at a time), `pullFirst` before every code chat.
 - `backend/illuminati/usage.py` — plan + limits per model from its own tool; JSON line per model; parsers tested in `tests/test_usage.py`.

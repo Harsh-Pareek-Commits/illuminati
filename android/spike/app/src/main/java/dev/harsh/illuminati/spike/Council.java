@@ -26,7 +26,11 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * keeps going when you leave the chat.
  */
 final class Council {
-    interface Listener { void onChange(String chatId); }
+    interface Listener {
+        void onChange(String chatId);
+        /** A repo copy started or finished syncing with GitHub. */
+        default void onRepoSync(String repoPath) { }
+    }
 
     private static Council inst;
     private final Context app;
@@ -36,6 +40,10 @@ final class Council {
     private final Map<String, String> status = new ConcurrentHashMap<>();
     private final Map<String, String> thinking = new ConcurrentHashMap<>();  // chat -> model id working now
     private final Set<Listener> listeners = new CopyOnWriteArraySet<>();
+    private final Map<String, Object> repoLocks = new ConcurrentHashMap<>();       // one git operation per repo copy
+    private final Set<String> syncing = ConcurrentHashMap.newKeySet();
+    private final Set<String> changing = ConcurrentHashMap.newKeySet();             // repo copies with a change run
+    private final Map<String, Long> lastSync = new ConcurrentHashMap<>();           // repo copy -> last good sync
 
     static synchronized Council get(Context ctx) {
         if (inst == null) inst = new Council(ctx.getApplicationContext());
@@ -130,6 +138,8 @@ final class Council {
         }
         status.put(chatId, "Starting the council…");
         notifyChange(chatId);
+        final String repoPath = req.optString("repo", "");
+        final boolean changeRun = allowChanges && !repoPath.isEmpty();
 
         new Thread(() -> {
             PowerManager.WakeLock wl = ((PowerManager) app.getSystemService(Context.POWER_SERVICE))
@@ -137,6 +147,7 @@ final class Council {
             wl.acquire(45 * 60 * 1000L);
             boolean finished = false;
             try {
+                if (!repoPath.isEmpty()) pullFirst(chatId, repoPath, changeRun);
                 runtime.refresh();
                 Process p = runtime.start("cd /opt/illuminati && exec python3 -m illuminati.engine");
                 running.put(chatId, p);
@@ -172,6 +183,7 @@ final class Council {
                 Store.set(f, "summary", "Couldn't start the council: " + e.getMessage());
                 st.addMessage(chatId, f);
             } finally {
+                if (changeRun) changing.remove(repoPath);
                 running.remove(chatId);
                 Store.get(app).markPlansStale();  // limits moved: Home re-reads them next time
                 status.remove(chatId);
@@ -180,6 +192,46 @@ final class Council {
                 notifyChange(chatId);
             }
         }).start();
+    }
+
+    /**
+     * Every chat in a code project starts from the newest code: sync first (skipped if a sync finished in the
+     * last 15 seconds). New commits or a failure are noted in the chat; an up-to-date copy says nothing.
+     */
+    private void pullFirst(String chatId, String repoPath, boolean changeRun) {
+        long since = System.currentTimeMillis() - lastSync.getOrDefault(repoPath, 0L);
+        if (since < 15_000 && !changeRun) return;
+        status.put(chatId, "Getting the latest code from GitHub…");
+        notifyChange(chatId);
+        JSONObject r = syncNow(repoPath, changeRun);
+        String text = null;
+        if (!r.optBoolean("ok")) {
+            text = "Couldn't reach GitHub, so the council is reading the copy on your phone"
+                    + (r.optString("error").isEmpty() ? "." : " (" + firstLine(r.optString("error")) + ").");
+        } else if (r.optBoolean("changed")) {
+            int n = r.optInt("new");
+            text = "Pulled " + n + (n == 1 ? " new commit" : " new commits") + " on " + r.optString("branch")
+                    + ": now at " + r.optString("head");
+        }
+        // A kept, unpushed change is shown on the code card; a note in every chat would only repeat it.
+        boolean keptChange = r.optString("on").startsWith("illuminati/");
+        if (r.optBoolean("ok") && !r.optString("note").isEmpty() && !keptChange)
+            text = (text == null ? "" : text + ". ") + r.optString("note");
+        if (text != null) {
+            JSONObject n = new JSONObject();
+            Store.set(n, "role", "note");
+            Store.set(n, "text", text);
+            Store.get(app).addMessage(chatId, n);
+        }
+        status.put(chatId, "Starting the council…");
+        notifyChange(chatId);
+    }
+
+    private static String firstLine(String s) {
+        String t = s.trim();
+        int i = t.indexOf('\n');
+        t = i < 0 ? t : t.substring(0, i);
+        return t.length() > 140 ? t.substring(0, 140) + "…" : t;
     }
 
     /** Returns true for the final event. */
@@ -255,6 +307,57 @@ final class Council {
     }
 
     interface Result { void done(JSONObject result); }
+
+    boolean isSyncing(String repoPath) { return repoPath != null && syncing.contains(repoPath); }
+
+    /**
+     * Brings a repo copy up to date with GitHub in the background, unless it synced less than minAgeMs ago.
+     * Used while the app is open (every couple of minutes) so the copy follows GitHub without a tap.
+     */
+    void syncRepo(String repoPath, long minAgeMs) {
+        if (repoPath == null || repoPath.isEmpty() || syncing.contains(repoPath)) return;
+        if (System.currentTimeMillis() - lastSync.getOrDefault(repoPath, 0L) < minAgeMs) return;
+        new Thread(() -> syncNow(repoPath, false)).start();
+    }
+
+    /**
+     * Fetches and fast-forwards the default branch (repo.py sync). Never loses local work: unpushed changes
+     * stay checked out, and while a change run uses this copy the checkout is never switched (--stay).
+     * markChanging: register a change run on this copy, inside the same lock, so no later sync switches it.
+     * Blocking; returns the result (ok false with an error when GitHub can't be reached).
+     */
+    JSONObject syncNow(String repoPath, boolean markChanging) {
+        Object lock = repoLocks.computeIfAbsent(repoPath, k -> new Object());
+        synchronized (lock) {
+            syncing.add(repoPath);
+            notifySync(repoPath);
+            JSONObject out;
+            try {
+                String cmd = "cd /opt/illuminati && python3 -m illuminati.repo sync '" + repoPath.replace("'", "'\\''") + "'"
+                        + (changing.contains(repoPath) ? " --stay" : "");
+                final StringBuilder last = new StringBuilder();
+                runtime.refresh();
+                runtime.run(cmd, line -> { if (line.trim().startsWith("{")) { last.setLength(0); last.append(line); } });
+                out = new JSONObject(last.length() > 0 ? last.toString() : "{\"ok\":false,\"error\":\"no answer\"}");
+            } catch (Exception e) {
+                out = new JSONObject();
+                Store.set(out, "ok", false);
+                Store.set(out, "error", String.valueOf(e.getMessage()));
+            }
+            long now = System.currentTimeMillis();
+            Store.set(out, "at", now);
+            if (out.optBoolean("ok")) lastSync.put(repoPath, now);
+            if (markChanging) changing.add(repoPath);
+            Store.get(app).setSync(repoPath, out);
+            syncing.remove(repoPath);
+            notifySync(repoPath);
+            return out;
+        }
+    }
+
+    private void notifySync(String repoPath) {
+        ui.post(() -> { for (Listener l : listeners) l.onRepoSync(repoPath); });
+    }
 
     /** Runs a repo command (clone / pull / push / pr) in the runtime; the result comes back on the UI thread. */
     void repoCommand(Result cb, String... args) {

@@ -1,5 +1,14 @@
 package dev.harsh.illuminati.spike;
 
+import static dev.harsh.illuminati.spike.Theme.BG;
+import static dev.harsh.illuminati.spike.Theme.GOLD;
+import static dev.harsh.illuminati.spike.Theme.GREEN;
+import static dev.harsh.illuminati.spike.Theme.HAIR;
+import static dev.harsh.illuminati.spike.Theme.MUTED;
+import static dev.harsh.illuminati.spike.Theme.RED;
+import static dev.harsh.illuminati.spike.Theme.SURFACE;
+import static dev.harsh.illuminati.spike.Theme.TEXT;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
@@ -57,15 +66,7 @@ public class MainActivity extends Activity {
     private String[][] steps, checks;
     private List<Models.Model> models = new ArrayList<>();
 
-    // Palette
-    private static final int BG = Theme.BG;
-    private static final int CARD = Theme.SURFACE;
-    private static final int LINE = Theme.HAIR;
-    private static final int TEXT = Theme.TEXT;
-    private static final int MUTED = Theme.MUTED;
-    private static final int GOLD = Theme.GOLD;
-    private static final int GREEN = Theme.GREEN;
-    private static final int RED = Theme.RED;
+    // Palette: read from Theme each time (the palette is chosen in Appearance, below).
 
     private Runtime runtime;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -97,20 +98,36 @@ public class MainActivity extends Activity {
         Theme.init(this);
         runtime = new Runtime(this);
         buildPlan();
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
+        Theme.window(this);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(BG);
-        page.setPadding(dp(20), dp(28), dp(20), dp(24));
+        page.setPadding(dp(20), dp(14), dp(20), dp(28));
 
-        page.addView(text("Illuminati", 28, TEXT, true));
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.FrameLayout back = new android.widget.FrameLayout(this);
+        back.setBackground(Theme.rounded(this, SURFACE, HAIR, 20));
+        back.addView(Theme.icon(this, Icons.Kind.BACK, Theme.SOFT),
+                new android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        back.setContentDescription("Back");
+        back.setOnClickListener(v -> finish());
+        top.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        page.addView(top);
+
+        TextView title = text("Settings", 30, TEXT, false);
+        title.setTypeface(Theme.serif());
+        title.setPadding(0, dp(22), 0, 0);
+        page.addView(title);
         String ver = "";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
-        TextView sub = text("Runtime check  \u00B7  v" + ver, 15, GOLD, false);
-        sub.setPadding(0, 0, 0, dp(16));
+        TextView sub = text("Illuminati  \u00B7  v" + ver, 14, MUTED, false);
+        sub.setPadding(0, dp(4), 0, dp(20));
         page.addView(sub);
+
+        page.addView(buildAppearanceCard());
+        page.addView(sectionLabel("RUNTIME"));
 
         status = text("", 15, TEXT, false);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -134,8 +151,10 @@ public class MainActivity extends Activity {
         setup.addView(button("Set up runtime", true, v -> startSetup()));
         page.addView(setup);
 
+        page.addView(sectionLabel("MODELS"));
         page.addView(buildSignInCard());
         page.addView(buildSafetyCard());
+        page.addView(sectionLabel("TOOLS"));
 
         LinearLayout checksCard = card();
         checksCard.addView(text("Checks", 16, TEXT, true));
@@ -153,7 +172,7 @@ public class MainActivity extends Activity {
         cmd.setTextColor(TEXT);
         cmd.setSingleLine(true);
         cmd.setTypeface(Typeface.MONOSPACE);
-        cmd.setBackground(rounded(BG, LINE, 10));
+        cmd.setBackground(rounded(BG, HAIR, 10));
         cmd.setPadding(dp(12), dp(10), dp(12), dp(10));
         tools.addView(cmd);
         tools.addView(button("Run", false, v -> runOne(cmd.getText().toString())));
@@ -187,6 +206,52 @@ public class MainActivity extends Activity {
             refreshSignIns();
             loadSafetyResults();
         }).start();
+    }
+
+    // ---------- appearance ----------
+
+    /** Black (true black, the default) or Warm dark. Saved in the app's settings; every screen redraws. */
+    private LinearLayout buildAppearanceCard() {
+        LinearLayout c = card();
+        c.addView(text("Appearance", 16, TEXT, true));
+        TextView note = text("Black turns the screen's pixels fully off behind the app: deepest contrast, least battery on OLED.",
+                13, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(6));
+        c.addView(note);
+        String now = Store.get(this).setting("theme", Theme.BLACK);
+        String[][] options = {{Theme.BLACK, "Black", "#000000"}, {Theme.WARM, "Warm dark", "#191816"}};
+        for (String[] o : options) {
+            boolean on = o[0].equals(now);
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(dp(12), dp(12), dp(12), dp(12));
+            r.setBackground(Theme.rounded(this, on ? Theme.GOLD_DIM : Theme.SURFACE2, on ? Theme.GOLD_LINE : 0, 14));
+            View swatch = new View(this);
+            swatch.setBackground(Theme.rounded(this, Theme.c(o[2]), Theme.LINE, 8));
+            r.addView(swatch, new LinearLayout.LayoutParams(dp(28), dp(28)));
+            TextView t = text(o[1], 15, TEXT, on);
+            t.setPadding(dp(12), 0, 0, 0);
+            r.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            if (on) r.addView(Theme.icon(this, Icons.Kind.CHECK, GOLD), new LinearLayout.LayoutParams(dp(20), dp(20)));
+            r.setOnClickListener(v -> {
+                if (o[0].equals(Store.get(this).setting("theme", Theme.BLACK))) return;
+                Store.get(this).setSetting("theme", o[0]);
+                Theme.apply(o[0]);
+                recreate();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(8);
+            c.addView(r, lp);
+        }
+        return c;
+    }
+
+    private TextView sectionLabel(String s) {
+        TextView t = text(s, 11, MUTED, true);
+        t.setLetterSpacing(0.12f);
+        t.setPadding(dp(4), dp(18), 0, dp(10));
+        return t;
     }
 
     // ---------- safety tests (Phase 0) ----------
@@ -412,7 +477,7 @@ public class MainActivity extends Activity {
         codeInput.setHintTextColor(MUTED);
         codeInput.setTextColor(TEXT);
         codeInput.setSingleLine(true);
-        codeInput.setBackground(rounded(CARD, LINE, 10));
+        codeInput.setBackground(rounded(SURFACE, HAIR, 10));
         codeInput.setPadding(dp(12), dp(10), dp(12), dp(10));
         codeInput.setVisibility(View.GONE);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
@@ -485,7 +550,7 @@ public class MainActivity extends Activity {
         in.setHintTextColor(MUTED);
         in.setTextColor(TEXT);
         in.setSingleLine(true);
-        in.setBackground(rounded(BG, LINE, 10));
+        in.setBackground(rounded(BG, HAIR, 10));
         in.setPadding(dp(12), dp(10), dp(12), dp(10));
         box.addView(in);
         box.addView(button("Save", false, v -> {
@@ -719,8 +784,8 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(rounded(CARD, LINE, 20));
-        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.setBackground(rounded(SURFACE, Theme.LINE, 18));
+        c.setPadding(dp(18), dp(16), dp(18), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(12);
@@ -738,9 +803,9 @@ public class MainActivity extends Activity {
     }
 
     private TextView button(String label, boolean primary, View.OnClickListener l) {
-        TextView b = text(label, 15, primary ? BG : GOLD, true);
+        TextView b = text(label, 15, primary ? Theme.ON_GOLD : GOLD, true);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(primary ? rounded(GOLD, GOLD, 24) : rounded(Theme.SURFACE2, Theme.SURFACE2, 24));
+        b.setBackground(primary ? rounded(GOLD, GOLD, 14) : rounded(Theme.SURFACE2, Theme.LINE, 14));
         b.setPadding(dp(16), dp(13), dp(16), dp(13));
         b.setClickable(true);
         b.setOnClickListener(l);
