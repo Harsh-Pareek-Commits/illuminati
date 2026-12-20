@@ -169,3 +169,17 @@ def test_usage_is_read_and_reported(tmp_path):
     assert read_usage("plain text") == {}          # nothing reported, nothing guessed
     ev = run(tmp_path, {"task": "x", "architect": "a"})
     assert sum(1 for e in ev if e["event"] == "usage") == sum(1 for e in ev if e["event"] == "thinking")
+
+
+def test_direct_mention_only_that_model_replies(tmp_path):
+    ev = run(tmp_path, {"task": "@b how are you", "architect": "a", "direct": ["b"]})
+    msgs = [e for e in ev if e["event"] == "message"]
+    assert [(m["agent"], m["kind"]) for m in msgs] == [("b", "direct")] and msgs[0]["text"] == "Hi, this is b."
+    assert done(ev)["state"] == "ANSWERED"
+    assert [e["agent"] for e in ev if e["event"] == "thinking"] == ["b"]  # nobody else was called
+
+
+def test_two_mentions_reply_in_order_and_unsafe_one_is_refused(tmp_path):
+    ev = run(tmp_path, {"task": "@c @a thoughts?", "direct": ["c", "a", "b"]}, enabled=("a", "c"))
+    assert [m["agent"] for m in ev if m["event"] == "message"] == ["c", "a"]
+    assert any(e["event"] == "note" and "B" in e["text"] for e in ev)

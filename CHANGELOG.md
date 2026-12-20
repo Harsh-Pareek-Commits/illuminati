@@ -3,6 +3,14 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.9.3 — 2026-12-20
+
+- **@mentions.** "@claude how are you" goes only to Claude: no debate, it just replies. Several mentions
+  ("@claude @codex thoughts?") each reply in turn, and later ones see earlier replies. @all / @council or no
+  mention = the full council. Aliases: @gemini/@agy for Antigravity, @gpt/@chatgpt for Codex. Only models that
+  passed the safety tests can reply. Direct replies see the last few messages of the chat.
+- Typing "@" shows the council's avatars to tap; mentions show in gold in your message.
+
 ## 0.9.2 — 2026-12-20
 
 - Fix: Claude's usage check typed "/status" and Enter in one burst; Claude Code took it as a paste, so

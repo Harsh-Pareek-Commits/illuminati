@@ -13,6 +13,7 @@ class RunState(str, Enum):
     PARTIAL_REVIEW = "PARTIAL_REVIEW"
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
+    ANSWERED = "ANSWERED"  # direct @mention: the named model(s) replied, no debate
 
     @property
     def is_paused(self) -> bool:

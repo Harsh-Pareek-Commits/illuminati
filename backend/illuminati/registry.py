@@ -43,6 +43,7 @@ class ModelEntry:
     login_env: dict[str, str] = field(default_factory=dict)  # extra env for the login
     login_prepare: str = ""            # shell run before the login
     login_quit: str = ""               # typed once signed in, for CLIs that stay open
+    mentions: list[str] = field(default_factory=list)  # @names that reach this model directly in a chat
     kind: str = "model"                # "model" takes part in the council; "tool" is used by the app only
     login_auto_enter: list[str] = field(default_factory=list)  # prompts answered with Enter during sign-in
     color: str = ""                    # avatar color in the app, e.g. "#D97757"

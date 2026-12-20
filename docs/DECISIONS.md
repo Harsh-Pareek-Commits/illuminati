@@ -47,3 +47,4 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-20 | Usage from CLI JSON only (tokens, Codex rate_limits); 'not reported' otherwise | user asked for usage and remaining; no guessing |
 | 2026-12-20 | Plan/limits only via each tool (Codex app-server, `agy usage`, Claude Code /status + /usage in a pty) | Anthropic and Google don't allow subscription tokens in third-party software; official tools only, low frequency |
 | 2026-12-20 | gh sign-in with GH_PROMPT_DISABLED=1 | its survey prompts ignored the app's Enter; non-interactive web flow prints URL + code |
+| 2026-12-20 | @mention = direct reply (RunState.ANSWERED), no debate | user wants to talk to one model; mentions come from registry `mentions` (plug-and-play) |

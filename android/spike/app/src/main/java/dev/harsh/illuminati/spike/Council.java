@@ -71,7 +71,10 @@ final class Council {
         return out;
     }
 
-    void ask(String chatId, String text, String mode) {
+    void ask(String chatId, String text, String mode) { ask(chatId, text, mode, null); }
+
+    /** direct: model ids the user @mentioned (only they reply, no debate); null for the full council. */
+    void ask(String chatId, String text, String mode, List<String> direct) {
         if (isRunning(chatId)) return;
         Store st = Store.get(app);
         String context = st.lastFinal(chatId);
@@ -86,7 +89,25 @@ final class Council {
         Store.set(req, "context", context);
         Store.set(req, "mode", mode);
         Store.set(req, "architect", st.setting("architect", "claude"));
-        if (proj != null && !proj.optString("repoPath").isEmpty()) {
+        if (direct != null) {
+            Store.set(req, "direct", new org.json.JSONArray(direct));
+            org.json.JSONArray history = new org.json.JSONArray();
+            List<JSONObject> past = st.messages(chatId);
+            for (int i = Math.max(0, past.size() - 13); i < past.size() - 1; i++) {  // last few, not this one
+                JSONObject m = past.get(i);
+                String who = "user".equals(m.optString("role")) ? "User"
+                        : "direct".equals(m.optString("kind")) ? m.optString("name")
+                        : "final".equals(m.optString("role")) && !m.optString("final").isEmpty() ? "Council answer" : null;
+                String t = "final".equals(m.optString("role")) ? m.optString("final") : m.optString("text");
+                if (who == null || t.isEmpty() || ("final".equals(m.optString("role")) && "ANSWERED".equals(m.optString("state")))) continue;
+                JSONObject h = new JSONObject();
+                Store.set(h, "who", who);
+                Store.set(h, "text", t.length() > 1500 ? t.substring(0, 1500) : t);
+                history.put(h);
+            }
+            Store.set(req, "history", history);
+        }
+        if (direct == null && proj != null && !proj.optString("repoPath").isEmpty()) {
             for (String other : running.keySet()) {  // one change at a time per repo: runs switch its branch
                 JSONObject op = st.projectOfChat(other);
                 if (op != null && proj.optString("repoPath").equals(op.optString("repoPath"))) {

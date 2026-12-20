@@ -353,6 +353,8 @@ def run(req):
         finally:
             emit(event="usage", agent=mid, **LAST_USAGE)  # one per call, even a failed one
 
+    if req.get("direct") is not None:
+        return run_direct(req, reg, enabled, call, name)
     if req.get("repo"):
         return run_repo(req, arch, critics, limits, budget, call, name)
 
@@ -438,6 +440,52 @@ def run(req):
         emit(event="message", agent=arch, name=name(arch), role="architect", kind="revision",
              version=version, text=draft, reply=reply, seconds=round(secs, 1))
     return finish(RunState.ROUND_LIMIT_REACHED, draft, "Round limit reached.")
+
+
+# ---------- direct @mentions ----------
+
+def p_direct(req, me, others, history, said_now):
+    parts = [f"You are {me}, chatting with the user in a group chat that also has {others}. The user addressed "
+             "you directly with an @mention, so this is a normal conversation, not a review: just reply to them "
+             "naturally, in first person, as long as the message needs (short for small talk). Use Markdown only "
+             "when it helps."]
+    if req.get("instructions"):
+        parts.append("Project instructions:\n" + req["instructions"])
+    if history:
+        parts.append("Recent messages in this chat:\n" + history)
+    if said_now:
+        parts.append("Already replied to this message:\n" + said_now)
+    parts.append("The user's message:\n" + req["task"])
+    return "\n\n".join(parts)
+
+
+def run_direct(req, reg, enabled, call, name):
+    """Only the mentioned models reply, in the order mentioned; later ones see earlier replies."""
+    wanted = [m for m in req.get("direct") or [] if m in reg]
+    blocked = [m for m in wanted if m not in enabled]
+    ids = [m for m in wanted if m in enabled]  # fail closed: only safety-tested models
+    if blocked:
+        emit(event="note", text=", ".join(reg[m]["name"] for m in blocked) + " hasn't passed the safety tests, "
+             "so it can't reply.")
+    if not ids:
+        return finish(RunState.FAILED, None, "None of the mentioned models can reply right now.")
+    history = "\n".join(f"{h.get('who', '?')}: {str(h.get('text', ''))[:1500]}" for h in (req.get("history") or [])[-8:])
+    said, last = [], ""
+    for mid in ids:
+        others = ", ".join(reg[o]["name"] for o in enabled if o != mid) or "no one else"
+        try:
+            text, secs = call(mid, p_direct(req, name(mid), others, history, "\n".join(said)), "replying")
+        except (CallError, BudgetExceeded) as e:
+            if len(ids) == 1:
+                return fail_from(e, None, mid, name)
+            emit(event="note", text=f"{name(mid)} couldn't reply ({getattr(e, 'kind', 'limit')}).")
+            continue
+        last = text
+        said.append(f"{name(mid)}: {text[:1500]}")
+        emit(event="message", agent=mid, name=name(mid), role="member", kind="direct", version=0, text=text,
+             seconds=round(secs, 1))
+    return finish(RunState.ANSWERED if said else RunState.FAILED, last or None,
+                  "" if said else "No one could reply.")
 
 
 # ---------- repo mode ----------

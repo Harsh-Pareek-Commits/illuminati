@@ -536,7 +536,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         box.setBackground(Theme.rounded(this, SURFACE, LINE, 26));
         box.setElevation(dp(6));
         input = new EditText(this);
-        input.setHint("Ask the council\u2026");
+        input.setHint("Ask the council, or @mention one model\u2026");
         input.setHintTextColor(MUTED);
         input.setTextColor(TEXT);
         input.setTextSize(16);
@@ -559,8 +559,16 @@ public class HomeActivity extends Activity implements Council.Listener {
         sendBtn.setOnClickListener(v -> { if (council.isRunning(chatId)) council.stop(chatId); else send(); });
         tools.addView(sendBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
         box.addView(tools);
+        LinearLayout mentionBar = row();
+        mentionBar.setPadding(dp(4), 0, 0, dp(8));
+        mentionBar.setVisibility(View.GONE);
+        android.widget.HorizontalScrollView mentionScroll = new android.widget.HorizontalScrollView(this);
+        mentionScroll.setHorizontalScrollBarEnabled(false);
+        mentionScroll.addView(mentionBar);
+        dock.addView(mentionScroll);
         dock.addView(box);
         root.addView(dock);
+        setupMentions(mentionBar);
 
         renderMessages(false);
         // Open at your last question, so it reads top to bottom: question, conversation, answer.
@@ -574,6 +582,65 @@ public class HomeActivity extends Activity implements Council.Listener {
                     .showSoftInput(input, InputMethodManager.SHOW_IMPLICIT), 250);
         }
         return root;
+    }
+
+    private static final Pattern MENTION = Pattern.compile("(?<![\\w.])@([A-Za-z][\\w-]*)");
+
+    /** Model ids @mentioned in the text, in order. @all / @council (or none) means the whole council. */
+    private List<String> mentioned(String text) {
+        List<String> ids = new ArrayList<>();
+        Matcher m = MENTION.matcher(text);
+        while (m.find()) {
+            String w = m.group(1).toLowerCase();
+            if (w.equals("all") || w.equals("council") || w.equals("everyone")) return new ArrayList<>();
+            for (Models.Model mm : models.values())
+                if (!"tool".equals(mm.kind) && mm.mentions.contains(w) && !ids.contains(mm.id)) ids.add(mm.id);
+        }
+        return ids;
+    }
+
+    /** Shows model chips while you type "@...", and fills in the name you tap. */
+    private void setupMentions(LinearLayout bar) {
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable e) {
+                int cur = input.getSelectionStart();
+                String before = cur < 0 ? "" : e.subSequence(0, cur).toString();
+                Matcher m = Pattern.compile("(?:^|\\s)@([A-Za-z]*)$").matcher(before);
+                bar.removeAllViews();
+                if (!m.find()) { bar.setVisibility(View.GONE); return; }
+                String typed = m.group(1).toLowerCase();
+                int start = cur - typed.length() - 1;
+                for (String id : council.enabledModels()) {
+                    Models.Model mm = models.get(id);
+                    if (mm == null || "tool".equals(mm.kind)) continue;
+                    String handle = mm.mentions.size() > 1 ? mm.mentions.get(1) : mm.id;
+                    boolean match = typed.isEmpty();
+                    for (String a : mm.mentions) match |= a.startsWith(typed);
+                    if (!match) continue;
+                    LinearLayout chip = row();
+                    chip.setPadding(dp(6), dp(5), dp(12), dp(5));
+                    chip.setBackground(Theme.rounded(HomeActivity.this, SURFACE2, LINE, 16));
+                    chip.addView(Theme.avatar(HomeActivity.this, mm.name, color(id), 22), new LinearLayout.LayoutParams(dp(22), dp(22)));
+                    TextView n = sans(mm.name, 13, TEXT, Theme.sansMedium());
+                    n.setPadding(dp(8), 0, 0, 0);
+                    chip.addView(n);
+                    chip.setOnClickListener(v -> {
+                        String now = input.getText().toString();
+                        int c2 = Math.min(input.getSelectionStart(), now.length());
+                        String ins = "@" + handle + " ";
+                        String next = now.substring(0, Math.max(0, start)) + ins + now.substring(c2);
+                        input.setText(next);
+                        input.setSelection(Math.min(next.length(), Math.max(0, start) + ins.length()));
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.rightMargin = dp(8);
+                    bar.addView(chip, lp);
+                }
+                bar.setVisibility(bar.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+            }
+        });
     }
 
     private void updateModePill() {
@@ -594,9 +661,10 @@ public class HomeActivity extends Activity implements Council.Listener {
         String t = input.getText().toString().trim();
         if (t.isEmpty() || council.isRunning(chatId)) return;
         if (council.enabledModels().isEmpty()) { toast("No model has passed the safety tests yet. Open Settings."); return; }
+        List<String> direct = mentioned(t);
         input.setText("");
         hideKeyboard();
-        council.ask(chatId, t, store.setting("mode", "standard"));
+        council.ask(chatId, t, store.setting("mode", "standard"), direct.isEmpty() ? null : direct);
         renderMessages(true);
     }
 
@@ -662,7 +730,9 @@ public class HomeActivity extends Activity implements Council.Listener {
             else debate.add(m);
         }
         String key = chatId + ":" + index;
-        boolean open = !collapsedTurns.contains(key);
+        boolean direct = fin != null && "ANSWERED".equals(fin.optString("state"));
+        for (JSONObject m : debate) direct |= "direct".equals(m.optString("kind"));
+        boolean open = direct || !collapsedTurns.contains(key);
 
         if (open || live) {
             LinearLayout flow = column();
@@ -675,14 +745,24 @@ public class HomeActivity extends Activity implements Council.Listener {
             if (live) flow.addView(thinkingRow());
             msgList.addView(flow);
         }
-        if (fin != null && !live) { lastAnswerView = answerBlock(fin, debate, key, open); msgList.addView(lastAnswerView); }
+        if (fin != null && !live && !"ANSWERED".equals(fin.optString("state"))) {
+            lastAnswerView = answerBlock(fin, debate, key, open);
+            msgList.addView(lastAnswerView);
+        }
     }
 
     private View userBubble(String s) {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setGravity(Gravity.END);
         wrap.setPadding(dp(56), dp(22), 0, 0);
-        TextView t = sans(s, 15.5f, TEXT, Theme.sans());
+        TextView t = sans("", 15.5f, TEXT, Theme.sans());
+        SpannableStringBuilder sb = new SpannableStringBuilder(s);
+        Matcher mm = MENTION.matcher(s);
+        while (mm.find()) {
+            sb.setSpan(new ForegroundColorSpan(GOLD), mm.start(), mm.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new Theme.FontSpan(Theme.sansBold()), mm.start(), mm.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        t.setText(sb);
         t.setTextIsSelectable(true);
         t.setLineSpacing(0, 1.15f);
         t.setPadding(dp(16), dp(11), dp(16), dp(11));
@@ -782,6 +862,7 @@ public class HomeActivity extends Activity implements Council.Listener {
             case "PAUSED_QUOTA": return "Plan limit";
             case "CANCELLED": return "Stopped";
             case "FAILED": return "Failed";
+            case "ANSWERED": return "Replied";
             default: return "";
         }
     }
@@ -1074,6 +1155,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         hd.setSpan(new Theme.FontSpan(Theme.sansBold()), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         hd.setSpan(new ForegroundColorSpan(TEXT), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         boolean code = m.has("files") || "scout".equals(kind);
+        if ("direct".equals(kind)) code = false;
         String what = "scout".equals(kind) ? "reading the project" : "draft".equals(kind) ? (code ? "first change" : "first draft")
                 : "revision".equals(kind) ? (code ? "updated the change" : "revised the answer") : "";
         if (!what.isEmpty()) hd.append("  \u00B7  ").append(what);
@@ -1113,6 +1195,20 @@ public class HomeActivity extends Activity implements Council.Listener {
             }
             bubble.addView(gap(answerPreview(code ? "Updated plan" : "Revised answer", m.optString("text")), reply.isEmpty() ? 0 : 10, 0));
             if (code) bubble.addView(gap(filesLine(m.optJSONArray("files")), 8, 0));
+        } else if ("direct".equals(kind)) {
+            TextView t = sans("", 15.5f, TEXT, Theme.serif());
+            t.setLineSpacing(dp(2), 1.12f);
+            Md.render(t, m.optString("text"));
+            t.setTextIsSelectable(true);
+            bubble.addView(t);
+            String reply = m.optString("text");
+            TextView copy = sans("Copy", 12.5f, GOLD, Theme.sansMedium());
+            copy.setPadding(0, dp(8), 0, 0);
+            copy.setOnClickListener(v -> {
+                ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("reply", reply));
+                toast("Copied");
+            });
+            bubble.addView(copy);
         } else if ("scout".equals(kind)) {
             TextView t = sans(m.optString("text"), 14.5f, TEXT, Theme.sans());
             t.setLineSpacing(dp(1), 1.2f);

@@ -23,6 +23,7 @@ final class Models {
         String id, name, account, version, install;
         String versionShell, loginCheckShell, tokenFile, tokenEnv, logout;
         String settingEnv = "", settingLabel = "", settingFile = "", settingPattern = "", color = "", kind = "model";
+        java.util.List<String> mentions = new java.util.ArrayList<>();
     }
 
     static String readAsset(Context ctx) throws IOException {
@@ -53,6 +54,9 @@ final class Models {
             m.logout = o.optString("logout", "");
             m.color = o.optString("color", "");
             m.kind = o.optString("kind", "model");
+            org.json.JSONArray ms = o.optJSONArray("mentions");
+            m.mentions.add(m.id.toLowerCase());
+            for (int k = 0; ms != null && k < ms.length(); k++) m.mentions.add(ms.optString(k).toLowerCase());
             JSONObject st = o.optJSONObject("setting");
             if (st != null) {
                 m.settingEnv = st.optString("env", "");
