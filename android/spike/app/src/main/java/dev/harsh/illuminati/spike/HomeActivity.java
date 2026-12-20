@@ -1884,13 +1884,20 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout card = column();
         card.setBackground(Theme.rounded(this, SURFACE, c.pick ? Theme.GOLD_LINE : LINE, 16));
         card.setClipToOutline(true);
-        if (!c.image.isEmpty()) {
-            ImageView img = new ImageView(this);
+        // Pictures load only when you tap: the address comes from model text, so nothing is fetched unasked,
+        // and never in code projects (a picture address could carry code out of the chat).
+        JSONObject proj = chatId == null ? null : store.projectOfChat(chatId);
+        boolean codeProject = proj != null && !proj.optString("repoPath").isEmpty();
+        ImageView img = null;
+        TextView show = null;
+        if (!c.image.isEmpty() && !codeProject) {
+            img = new ImageView(this);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             img.setBackgroundColor(SURFACE2);
             img.setVisibility(View.GONE);
             card.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)));
-            Images.load(c.image, img);
+            String host = android.net.Uri.parse(c.image).getHost();
+            show = sans("Show picture" + (host == null ? "" : " from " + host), 12, GOLD, Theme.sansMedium());
         }
         LinearLayout body = column();
         body.setPadding(dp(14), dp(12), dp(14), dp(14));
@@ -1906,6 +1913,13 @@ public class HomeActivity extends Activity implements Council.Listener {
             t.setPadding(dp(8), 0, 0, 0);
             r.addView(t, weight());
             body.addView(gap(r, 6, 0));
+        }
+        if (show != null) {
+            ImageView into = img;
+            TextView s2 = show;
+            show.setOnClickListener(v -> { s2.setText("Loading\u2026"); Images.load(c.image, into, () -> s2.setVisibility(View.GONE),
+                    () -> s2.setText("The picture couldn't be loaded")); });
+            body.addView(gap(show, 10, 0));
         }
         card.addView(body);
         card.setOnLongClickListener(v -> {

@@ -16,8 +16,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Pictures on choice cards. https only, no cookies or sign-in, at most 3 MB, 8 s, decoded small; the view stays
- * hidden unless the picture loads (models may name pictures that don't exist).
+ * Pictures on choice cards, loaded only when you tap "Show picture". https only, no redirects, no cookies or
+ * sign-in, at most 3 MB and 8 s, decoded small; the view stays hidden unless the picture loads.
  */
 final class Images {
     private static final int MAX_BYTES = 3 * 1024 * 1024;
@@ -27,22 +27,24 @@ final class Images {
     private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
-    static void load(String url, ImageView into) {
-        if (url == null || !url.startsWith("https://")) return;
+    static void load(String url, ImageView into, Runnable ok, Runnable failed) {
+        if (url == null || !url.startsWith("https://")) { failed.run(); return; }
         into.setTag(url);
         Bitmap hit = CACHE.get(url);
-        if (hit != null) { show(into, url, hit); return; }
+        if (hit != null) { show(into, url, hit, ok, failed); return; }
         POOL.execute(() -> {
             Bitmap b = fetch(url);
             if (b != null) CACHE.put(url, b);
-            UI.post(() -> show(into, url, b));
+            UI.post(() -> show(into, url, b, ok, failed));
         });
     }
 
-    private static void show(ImageView v, String url, Bitmap b) {
-        if (b == null || !url.equals(v.getTag())) return;
+    private static void show(ImageView v, String url, Bitmap b, Runnable ok, Runnable failed) {
+        if (!url.equals(v.getTag())) return;
+        if (b == null) { failed.run(); return; }
         v.setImageBitmap(b);
         v.setVisibility(View.VISIBLE);
+        ok.run();
     }
 
     private static Bitmap fetch(String url) {

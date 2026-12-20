@@ -11,7 +11,8 @@ Every user-visible change bumps `VERSION` and adds an entry here in the same com
   kept, about 3,000 characters) plus one line per other chat in the project, on top of the last few messages in
   full. Long chats keep their context without resending everything.
 - **Options as swipeable cards.** Models are asked to give options and suggestions as cards instead of tables.
-  Cards show a title, a line, a few points, an optional picture, and a Recommended mark on the council's pick;
+  Cards show a title, a line, a few points, a picture when you tap Show picture (never in code projects),
+  and a Recommended mark on the council's pick;
   swipe left and right. Any table in an answer is shown as cards too (one per row). Long-press a card to copy it.
 
 ## 0.16.0 — 2026-12-20

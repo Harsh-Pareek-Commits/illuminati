@@ -6,7 +6,7 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | --- | --- | --- |
 | 2026-12-20 | Chat memory = Python-made gist per answer + an index of older turns, not a model-written summary | No model call spent on bookkeeping (AGENTS rule); deterministic and testable; bounded at ~3,000 + 1,500 characters for the architect and direct replies only |
 | 2026-12-20 | Options as a ```choices JSON block rendered as cards; tables are shown as cards too | Tables don't fit the phone; a block the app parses keeps cards reliable, and old answers with tables still read well |
-| 2026-12-20 | Card pictures load only over https, no redirects, size and time capped, hidden on failure | Pictures come from model text and may not exist; nothing else is sent |
+| 2026-12-20 | Card pictures load only when tapped, only over https, no redirects, size and time capped, and never in code projects | Picture addresses come from model text: an address could carry repo code out, or ping a tracker |
 | 2026-12-20 | Council rules go to every model ahead of the project instructions; a model's role goes only to that model, capped (2,000 and 400 characters) | Harsh wanted roles and rules in Settings; one model's role is noise to the others, and caps keep tokens bounded |
 | 2026-12-20 | Free API keys (no billing on file) count as zero spend; registry `cost: free`. Paid keys (`api_key`) stay refused | Harsh asked for free models; the rule is about spending money, and a free tier with no card can't charge |
 | 2026-12-20 | Free-key models don't see repo code unless allowed per model (`shares_prompts`, `code_ok`) | Free tiers may use prompts to improve products; his repos are private |
