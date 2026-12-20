@@ -247,3 +247,14 @@ def test_repo_is_read_only_unless_changes_are_allowed(tmp_path):
     from illuminati.engine import p_draft, p_review
     assert draft_prompt_marker in p_draft({"task": "t", "code": "x"})
     assert draft_prompt_marker in p_review({"task": "t", "code": "x"}, "d", 1, [], "A", "B", "")
+
+
+def test_follow_up_carries_the_conversation(tmp_path):
+    """'Tell me now' after a failed turn must reach the council with the earlier question."""
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import p_draft, p_review, p_scout
+    req = {"task": "Tell me now", "history": [
+        {"who": "User", "text": "Check NIFTY Desk: are the buy and exit calls reliable?"},
+        {"who": "Council", "text": "(failed: Argument list too long)"}]}
+    for prompt in (p_draft(req), p_scout(req, "docs", "tree"), p_review(req, "draft", 1, [], "A", "B", "")):
+        assert "are the buy and exit calls reliable" in prompt and "Tell me now" in prompt

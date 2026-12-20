@@ -806,6 +806,16 @@ public class HomeActivity extends Activity implements Council.Listener {
         }
         JSONObject repo = f.optJSONObject("repo");
         if (repo != null) b.addView(gap(codeChangeBlock(f, repo), 14, 0));
+        boolean failedRun = answer.isEmpty() && !f.optString("question").isEmpty()
+                && ("FAILED".equals(state) || "CANCELLED".equals(state) || state.startsWith("PAUSED"));
+        if (failedRun) {
+            String q = f.optString("question");
+            b.addView(gap(pill("Try again", true, v -> {
+                if (council.isRunning(chatId)) { toast("Wait for the council to finish."); return; }
+                council.ask(chatId, q, store.setting("mode", "standard"));
+                renderMessages(true);
+            }), 12, 0));
+        }
         if (f.optBoolean("code_read_only") && !answer.isEmpty()) {
             TextView note = sans("Read-only: the council looked at your code and changed nothing.", 12, MUTED, Theme.sans());
             b.addView(gap(note, 12, 0));

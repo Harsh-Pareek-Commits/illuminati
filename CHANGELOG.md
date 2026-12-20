@@ -3,6 +3,14 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.10.1 — 2026-12-20
+
+- Fix: follow-ups lost their context. A council request only got the last successful answer, so after a failed
+  turn "Tell me now" reached the council with nothing. Every run (council and @mentions) now gets the recent
+  conversation: your messages, the council's answers, direct replies, and failures. Critics see a short version.
+- "Try again" on a failed or stopped answer re-asks the same question.
+- Read-only code questions no longer wait for each other; only change runs take turns per repo.
+
 ## 0.10.0 — 2026-12-20
 
 - **Code is read-only by default.** In a code project the council reads the repo (picks files, reads docs and

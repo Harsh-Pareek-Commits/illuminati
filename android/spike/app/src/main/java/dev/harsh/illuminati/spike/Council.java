@@ -97,28 +97,14 @@ final class Council {
         Store.set(req, "context", context);
         Store.set(req, "mode", mode);
         Store.set(req, "architect", st.setting("architect", "claude"));
+        Store.set(req, "history", history(st, chatId));
         if (direct != null) {
             Store.set(req, "direct", new org.json.JSONArray(direct));
-            org.json.JSONArray history = new org.json.JSONArray();
-            List<JSONObject> past = st.messages(chatId);
-            for (int i = Math.max(0, past.size() - 13); i < past.size() - 1; i++) {  // last few, not this one
-                JSONObject m = past.get(i);
-                String who = "user".equals(m.optString("role")) ? "User"
-                        : "direct".equals(m.optString("kind")) ? m.optString("name")
-                        : "final".equals(m.optString("role")) && !m.optString("final").isEmpty() ? "Council answer" : null;
-                String t = "final".equals(m.optString("role")) ? m.optString("final") : m.optString("text");
-                if (who == null || t.isEmpty() || ("final".equals(m.optString("role")) && "ANSWERED".equals(m.optString("state")))) continue;
-                JSONObject h = new JSONObject();
-                Store.set(h, "who", who);
-                Store.set(h, "text", t.length() > 1500 ? t.substring(0, 1500) : t);
-                history.put(h);
-            }
-            Store.set(req, "history", history);
             if (proj != null && !proj.optString("repoPath").isEmpty())
                 Store.set(req, "repo", proj.optString("repoPath"));  // read-only context for the reply
         }
         if (direct == null && proj != null && !proj.optString("repoPath").isEmpty()) {
-            for (String other : running.keySet()) {  // one change at a time per repo: runs switch its branch
+            for (String other : allowChanges ? running.keySet() : java.util.Collections.<String>emptySet()) {  // one change at a time per repo
                 JSONObject op = st.projectOfChat(other);
                 if (op != null && proj.optString("repoPath").equals(op.optString("repoPath"))) {
                     JSONObject f = new JSONObject();
@@ -138,7 +124,9 @@ final class Council {
             Store.set(info, "question", text);
             runInfo.put(chatId, info);
         } else {
-            runInfo.remove(chatId);
+            JSONObject info = new JSONObject();
+            Store.set(info, "question", text);
+            runInfo.put(chatId, info);
         }
         status.put(chatId, "Starting the council…");
         notifyChange(chatId);
@@ -173,6 +161,8 @@ final class Council {
                     Store.set(f, "role", "final");
                     Store.set(f, "state", "CANCELLED");
                     Store.set(f, "summary", junk.length() > 0 ? "The council stopped:\n" + junk.toString().trim() : "Stopped.");
+                    JSONObject info = runInfo.remove(chatId);
+                    if (info != null) Store.set(f, "question", info.optString("question"));
                     st.addMessage(chatId, f);
                 }
             } catch (Exception e) {
@@ -226,7 +216,7 @@ final class Council {
                 if (ev.optJSONObject("repo") != null) Store.set(f, "repo", ev.optJSONObject("repo"));
                 JSONObject info = runInfo.remove(chatId);
                 if (info != null) {
-                    Store.set(f, "code_read_only", info.optBoolean("code_read_only"));
+                    if (info.has("code_read_only")) Store.set(f, "code_read_only", info.optBoolean("code_read_only"));
                     Store.set(f, "question", info.optString("question"));
                 }
                 st.addMessage(chatId, f);
@@ -237,6 +227,31 @@ final class Council {
         }
         notifyChange(chatId);
         return false;
+    }
+
+    /**
+     * The last messages of this chat, so a follow-up ("tell me now", "same for Bank Nifty") is understood:
+     * your messages, the council's answers, direct replies, and failures. The new message itself is excluded.
+     */
+    private static org.json.JSONArray history(Store st, String chatId) {
+        org.json.JSONArray out = new org.json.JSONArray();
+        List<JSONObject> past = st.messages(chatId);
+        for (int i = Math.max(0, past.size() - 13); i < past.size() - 1; i++) {
+            JSONObject m = past.get(i);
+            String role = m.optString("role"), who = null, t = "";
+            if ("user".equals(role)) { who = "User"; t = m.optString("text"); }
+            else if ("direct".equals(m.optString("kind"))) { who = m.optString("name"); t = m.optString("text"); }
+            else if ("final".equals(role) && !"ANSWERED".equals(m.optString("state"))) {
+                who = "Council";
+                t = m.optString("final").isEmpty() ? "(no answer: " + m.optString("summary") + ")" : m.optString("final");
+            }
+            if (who == null || t.isEmpty()) continue;
+            JSONObject h = new JSONObject();
+            Store.set(h, "who", who);
+            Store.set(h, "text", t.length() > 1500 ? t.substring(0, 1500) : t);
+            out.put(h);
+        }
+        return out;
     }
 
     interface Result { void done(JSONObject result); }

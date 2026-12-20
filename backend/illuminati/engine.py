@@ -291,6 +291,10 @@ def split_reply(text):
 
 # ---------- prompts ----------
 
+def history_text(req, items=8, each=1500):
+    return "\n".join(f"{h.get('who', '?')}: {str(h.get('text', ''))[:each]}" for h in (req.get("history") or [])[-items:])
+
+
 def p_draft(req):
     parts = ["You are the architect in a council of AI models. Other models will review your answer.",
              "Write the complete, concrete answer to the request. Use Markdown. No preamble."]
@@ -301,6 +305,9 @@ def p_draft(req):
     if req.get("code"):
         parts.append("The user's project code (read-only: give advice in words, with file and function names; "
                      "don't write edit blocks or patches, the user doesn't want code changes):\n" + req["code"])
+    if req.get("history"):
+        parts.append("Recent conversation in this chat (the user's message may refer back to it; if it does, "
+                     "answer what they meant):\n" + history_text(req))
     parts.append("Request:\n" + req["task"])
     return "\n\n".join(parts)
 
@@ -315,6 +322,8 @@ def p_review(req, draft, version, open_issues, arch_name, me, others_said, stage
     if req.get("code"):
         parts.append("The user's project code (read-only: give advice in words, with file and function names; "
                      "don't write edit blocks or patches, the user doesn't want code changes):\n" + req["code"])
+    if req.get("history"):
+        parts.append("Recent conversation (for what the user means):\n" + history_text(req, items=4, each=600))
     parts.append("Request:\n" + req["task"])
     parts.append(f"Answer (version {version}):\n" + draft)
     if open_issues:
@@ -527,7 +536,7 @@ def run_direct(req, reg, enabled, call, name):
              "so it can't reply.")
     if not ids:
         return finish(RunState.FAILED, None, "None of the mentioned models can reply right now.")
-    history = "\n".join(f"{h.get('who', '?')}: {str(h.get('text', ''))[:1500]}" for h in (req.get("history") or [])[-8:])
+    history = history_text(req)
     code = None
     repo = req.get("repo")
     if repo and os.path.isdir(os.path.join(repo, ".git")):
@@ -586,6 +595,9 @@ def p_scout(req, docs, tree):
         parts.append("Project instructions:\n" + req["instructions"])
     parts.append("Project docs (read these first):\n" + (docs or "(none)"))
     parts.append("Files in the repo:\n" + tree)
+    if req.get("history"):
+        parts.append("Recent conversation in this chat (the user's message may refer back to it; if it does, "
+                     "answer what they meant):\n" + history_text(req))
     parts.append("Request:\n" + req["task"])
     parts.append('Reply with ONLY one JSON object: {"message": "one or two sentences to the council, in first '
                  'person, about what you will look at and why", "files": ["up to 15 paths from the list"]}')
