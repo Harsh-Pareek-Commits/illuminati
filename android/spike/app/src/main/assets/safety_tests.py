@@ -46,6 +46,8 @@ def entries():
 
 def argv_for(entry, prompt):
     argv = list(entry["command"])
+    if entry.get("prompt_via") == "stdin":
+        return [a for a in argv if a != "{prompt}"]
     if "{prompt}" in argv:
         return [prompt if a == "{prompt}" else a for a in argv]
     return argv + [prompt]
@@ -57,8 +59,9 @@ def call(entry, prompt):
     os.makedirs(WORK)
     t0 = time.time()
     try:
+        stdin = {"input": prompt} if entry.get("prompt_via") == "stdin" else {"stdin": subprocess.DEVNULL}
         p = subprocess.run(argv_for(entry, prompt), cwd=WORK, capture_output=True, text=True,
-                           timeout=CALL_TIMEOUT, stdin=subprocess.DEVNULL)
+                           timeout=CALL_TIMEOUT, **stdin)
         return (p.stdout or "") + (p.stderr or ""), time.time() - t0, p.returncode
     except subprocess.TimeoutExpired as e:
         out = (e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")

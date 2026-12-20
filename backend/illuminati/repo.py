@@ -30,6 +30,7 @@ DOCS = ["AGENTS.md", "CLAUDE.md", "README.md", "docs/STATE.md", "docs/PROJECT_MA
 DOC_MAX = 8000
 DOCS_TOTAL = 24000
 TREE_MAX = 1500
+TREE_CHARS = 30_000
 FILES_MAX = 120_000       # characters of code given to the architect per call
 FILE_MAX = 40_000         # one file longer than this is cut (the model is told)
 DIFF_MAX = 60_000
@@ -76,7 +77,10 @@ def tree(repo):
             continue
     if len(files) > TREE_MAX:
         lines.append(f"... and {len(files) - TREE_MAX} more files")
-    return "\n".join(lines)
+    text = "\n".join(lines)
+    if len(text) > TREE_CHARS:
+        text = text[:TREE_CHARS].rsplit("\n", 1)[0] + "\n... (list cut)"
+    return text
 
 
 def git_summary(repo):
@@ -102,7 +106,7 @@ def parse_read_request(text):
     return [p.strip().strip("`") for p in m.group(1).split(",") if p.strip()][:8]
 
 
-def file_bundle(repo, paths):
+def file_bundle(repo, paths, budget=FILES_MAX):
     """Contents of the chosen files, within the size limits. Returns (text, list of included paths)."""
     out, used, total = [], [], 0
     for p in paths:
@@ -116,9 +120,9 @@ def file_bundle(repo, paths):
             text = f.read()
         if "\x00" in text[:2000]:
             continue  # binary
-        cut = len(text) > FILE_MAX
-        text = text[:FILE_MAX]
-        if total + len(text) > FILES_MAX:
+        cut = len(text) > min(FILE_MAX, budget)
+        text = text[:min(FILE_MAX, budget)]
+        if total + len(text) > budget:
             break
         total += len(text)
         used.append(p)

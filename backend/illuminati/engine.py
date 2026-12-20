@@ -166,14 +166,41 @@ def read_usage(stdout):
 LAST_USAGE = {}
 
 
-def call_model(entry, prompt):
+ARG_MAX_BYTES = 120_000  # Linux refuses a single argument over 128 KB ("Argument list too long")
+
+
+def fit_arg(prompt, limit=ARG_MAX_BYTES):
+    """Keeps a prompt that must travel as one argument under the limit: cuts from the middle (the start holds
+    the role and rules, the end holds the request), and says so."""
+    if len(prompt.encode("utf-8")) <= limit:
+        return prompt
+    note = "\n\n[... part of the material was cut here to fit ...]\n\n"
+    keep = limit - len(note.encode()) - 64
+    head, tail = keep * 2 // 5, keep * 3 // 5
+    b = prompt.encode("utf-8")
+    return b[:head].decode("utf-8", "ignore") + note + b[-tail:].decode("utf-8", "ignore")
+
+
+def argv_and_input(entry, prompt):
     argv = list(entry["command"])
-    argv = [prompt if a == "{prompt}" else a for a in argv] if "{prompt}" in argv else argv + [prompt]
+    if entry.get("prompt_via") == "stdin":
+        return [a for a in argv if a != "{prompt}"], prompt
+    prompt = fit_arg(prompt)
+    return ([prompt if a == "{prompt}" else a for a in argv] if "{prompt}" in argv else argv + [prompt]), None
+
+
+def room(entry):
+    """How much code material a prompt for this model can carry."""
+    return 300_000 if entry.get("prompt_via") == "stdin" else 60_000
+
+
+def call_model(entry, prompt):
+    argv, stdin_text = argv_and_input(entry, prompt)
     work = tempfile.mkdtemp(prefix="council-")  # empty folder: nothing to read or change
     t0 = time.time()
     try:
         p = subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=CALL_TIMEOUT,
-                           stdin=subprocess.DEVNULL)
+                           **({"input": stdin_text} if stdin_text is not None else {"stdin": subprocess.DEVNULL}))
     except subprocess.TimeoutExpired as e:
         raise CallError("timeout", f"no answer in {CALL_TIMEOUT} s") from e
     except OSError as e:
@@ -333,8 +360,13 @@ def p_revise(req, draft, said, issues, final=False):
 
 # ---------- run ----------
 
+REG = {}
+
+
 def run(req):
     reg, enabled = load_models()
+    REG.clear()
+    REG.update(reg)
     arch, critics = pick_roles(req, enabled)
     if not arch:
         return finish(RunState.FAILED, None, "No model has passed the safety tests yet. Open Settings.")
@@ -494,7 +526,7 @@ def run_direct(req, reg, enabled, call, name):
             text, secs = call(mid, prompt, "replying")
             wanted = R.parse_read_request(text) if code else []
             if wanted:  # read-only: the app reads the files and asks once more
-                bundle, used = R.file_bundle(repo, wanted)
+                bundle, used = R.file_bundle(repo, wanted, room(reg[mid]))
                 emit(event="note", text=f"{name(mid)} is reading " + (", ".join(used) or "the files it asked for") + ".")
                 text, secs = call(mid, p_direct(req, name(mid), others, history, "\n".join(said), code,
                                                 bundle or "(none of those files exist)"), "reading files")
@@ -634,7 +666,7 @@ def run_repo(req, arch, critics, limits, budget, call, name):
             wanted, said = R.parse_file_list(raw)
         except ValueError:
             wanted, said = [], ""
-        bundle, used = R.file_bundle(repo, wanted)
+        bundle, used = R.file_bundle(repo, wanted, room(REG[arch]))
         emit(event="message", agent=arch, name=name(arch), role="architect", kind="scout", version=0,
              text=said or f"I'll start by reading {len(used)} files.", files=used, seconds=round(secs, 1))
         prompt = p_draft_repo(req, docs, bundle)
@@ -697,7 +729,7 @@ def run_repo(req, arch, critics, limits, budget, call, name):
             return done(RunState.CONVERGED if not failed else RunState.PARTIAL_REVIEW,
                         f"All critics approved version {version}.")
         final = rnd == limits.max_rounds
-        bundle, _ = R.file_bundle(repo, sorted(state["changed"]))
+        bundle, _ = R.file_bundle(repo, sorted(state["changed"]), room(REG[arch]))
         prompt = p_revise_repo(req, state["explanation"], state["diff"][:R.DIFF_MAX], bundle,
                                "\n".join(said) or "(no comments)", round_issues, final=final)
         try:

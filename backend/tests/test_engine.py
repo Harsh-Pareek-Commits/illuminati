@@ -202,3 +202,23 @@ def test_direct_mention_in_a_repo_project_sees_the_code(tmp_path):
     from illuminati import repo as R
     summary = R.git_summary(str(r))
     assert "github.com/h/nifty.git" in summary and "ghp_secret123" not in summary
+
+
+def test_big_prompt_reaches_a_stdin_model(tmp_path):
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import call_model
+    script = tmp_path / "count"
+    script.write_text("#!/bin/sh\nprintf '{\"result\": \"%s\"}' \"$(wc -c | tr -d ' ')\"\n")
+    script.chmod(0o755)
+    text, _ = call_model({"command": [str(script)], "prompt_via": "stdin"}, "x" * 300_000)
+    assert text == "300000"   # as one argument this would fail with E2BIG
+
+
+def test_argument_prompt_is_cut_in_the_middle():
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import fit_arg, ARG_MAX_BYTES
+    p = "ROLE AND RULES\n" + "code " * 60_000 + "\nRequest: is this connected to git?"
+    out = fit_arg(p)
+    assert len(out.encode()) <= ARG_MAX_BYTES
+    assert out.startswith("ROLE AND RULES") and out.endswith("is this connected to git?") and "cut here" in out
+    assert fit_arg("short") == "short"

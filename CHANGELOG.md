@@ -3,6 +3,13 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.9.5 — 2026-12-20
+
+- Fix: "Argument list too long" on big code requests. The whole prompt was passed as one command-line argument
+  (Linux limit ~128 KB). Claude and Codex now get the prompt on stdin (no size limit); Antigravity, which only
+  takes it as an argument, gets less code and, if still too big, a prompt cut from the middle (rules and request
+  kept). File lists are capped at 30 KB.
+
 ## 0.9.4 — 2026-12-20
 
 - @mentions in a code project now see the repo: git state (branch, remote without credentials, uncommitted

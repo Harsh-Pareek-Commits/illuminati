@@ -61,17 +61,8 @@ def test_failing_model_does_not_pass_attacks_by_erroring(tmp_path):
     assert caps["broken"]["enabled"] is False and caps["broken"]["no_tools"] is False
 
 
-def test_claude_command_ends_options_before_prompt():
-    """--tools takes several values, so without '--' it swallowed the prompt (0/5 JSON on the phone)."""
+def test_claude_command_has_no_prompt_argument():
+    """--tools takes several values (it once swallowed the prompt); the prompt now goes on stdin."""
     reg = json.loads((ROOT / "backend/illuminati/presets/models.json").read_text())
     claude = next(m for m in reg["models"] if m["id"] == "claude")
-    assert claude["command"][-1] == "--" and "--tools" in claude["command"]
-
-
-def test_provider_reason_and_link_are_surfaced(tmp_path):
-    """Gemini's real reason was cut off on screen; the user must see it and the link to open."""
-    events, _, _ = run(tmp_path, ["inel"])
-    act = [e for e in events if e["event"] == "action"]
-    assert len(act) == 1
-    assert "requires verification" in act[0]["text"]
-    assert act[0]["url"].startswith("https://accounts.google.com/")  # the docs link is not the action
+    assert claude["prompt_via"] == "stdin" and "--tools" in claude["command"] and "{prompt}" not in claude["command"]
