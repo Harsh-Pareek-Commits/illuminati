@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-20, v0.14.0: add/edit/remove any model in Settings (safety-tested per entry). v0.13.0: Harsh's woven logo, side menu (projects/chats by last use), Home brief + New chat + usage rings.
+**Last update:** 2026-12-20, v0.14.1: usage as rows with bars and local reset times. v0.14.0: add/edit/remove any model in Settings (safety-tested per entry). v0.13.0: Harsh's woven logo, side menu (projects/chats by last use), Home brief + New chat + usage rings.
 
 ## Done
 

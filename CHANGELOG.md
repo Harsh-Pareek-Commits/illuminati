@@ -3,6 +3,16 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.14.1 — 2026-12-20
+
+- **Usage, readable.** Each limit is a row: its name, the % left in large coloured digits, a bar, and when it
+  resets in your time ("Resets in 1 h 5 m · 7:20 PM"). The rings are gone (their numbers sat off-centre).
+- Every model's limits now use the same names and order: 5-hour first, then daily, then weekly
+  ("Current session" → 5-hour limit, "Current week (all models)" → Weekly limit, "(Opus)" → Weekly · Opus).
+- Claude's reset text ("Resets 1:20pm (UTC) · 4h 3m of 5h") becomes a real time, shown in your time zone.
+- A model under 15% on any limit gets one line at the top of Usage, e.g. "Codex CLI has used all of its
+  5-hour limit. It resets in 1 h 5 m, at 7:20 PM."
+
 ## 0.14.0 — 2026-12-20
 
 - **Add any model to the council, no app update needed.** Settings → Council models lists every model with its

@@ -321,6 +321,88 @@ def read_claude():
     return res
 
 
+MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+RESET_AT = re.compile(r"(?i)resets?\s+(?:on\s+|at\s+)?(?:(?P<mon>[a-z]{3})[a-z]*\.?\s+(?P<day>\d{1,2}),?\s*(?:at\s+)?)?"
+                      r"(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>am|pm)?\s*(?:\((?P<tz>[^)]+)\))?")
+
+
+def parse_reset(detail, now=None):
+    """'Resets 1:20pm (UTC)' or 'Resets Dec 27, 7am (UTC)' -> Unix seconds of the next such moment, else None."""
+    from datetime import datetime, timedelta, timezone
+    m = RESET_AT.search(detail or "")
+    if not m:
+        return None
+    tzname = (m.group("tz") or "UTC").strip()
+    try:
+        if tzname.upper() in ("UTC", "GMT", "Z"):
+            tz = timezone.utc
+        else:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(tzname)
+    except Exception:
+        return None
+    h, mi = int(m.group("h")), int(m.group("m") or 0)
+    ap = (m.group("ap") or "").lower()
+    if ap == "pm" and h < 12:
+        h += 12
+    if ap == "am" and h == 12:
+        h = 0
+    if h > 23 or mi > 59:
+        return None
+    now_dt = datetime.fromtimestamp(now if now is not None else time.time(), tz)
+    if m.group("mon"):
+        mon = MONTHS.get(m.group("mon").lower()[:3])
+        if not mon:
+            return None
+        try:
+            at = now_dt.replace(month=mon, day=int(m.group("day")), hour=h, minute=mi, second=0, microsecond=0)
+        except ValueError:
+            return None
+        if at < now_dt - timedelta(hours=12):
+            at = at.replace(year=at.year + 1)
+    else:
+        at = now_dt.replace(hour=h, minute=mi, second=0, microsecond=0)
+        if at <= now_dt:
+            at += timedelta(days=1)
+    return int(at.timestamp())
+
+
+WINDOW_ORDER = (("5-hour", 0), ("session", 0), ("daily", 1), ("day", 1), ("week", 2), ("month", 3))
+
+
+def tidy_limits(limits, now=None):
+    """Same names and order for every model: 5-hour first, then daily, weekly; a reset time where only text had it.
+    'Current session' -> '5-hour limit', 'Current week (all models)' -> 'Weekly limit', '(Opus)' -> 'Weekly · Opus'."""
+    out = []
+    for l in limits:
+        l = dict(l)
+        name = l.get("name") or "Limit"
+        quals = []  # what the limit is for (a model group, "Opus"), kept after the window
+        m = re.search(r"\(([^)]+)\)", name)
+        if m and "all" not in m.group(1).lower():
+            quals.append(m.group(1).strip())
+        window = ""
+        for part in re.sub(r"\([^)]*\)", "", name).split("·"):
+            low = part.strip().lower()
+            if re.search(r"session|5-hour|five[- ]hour|\b5 ?h\b", low):
+                window = "5-hour"
+            elif "week" in low:
+                window = "Weekly"
+            elif re.search(r"\bday\b|daily", low):
+                window = "Daily"
+            elif part.strip():
+                quals.insert(0, part.strip())
+        if window:
+            l["name"] = window + (" · " + " · ".join(quals) if quals else " limit")
+        if l.get("resets_at") is None and l.get("detail"):
+            at = parse_reset(l["detail"], now)
+            if at:
+                l["resets_at"], l["detail"] = at, ""
+        out.append(l)
+    rank = lambda l: next((r for k, r in WINDOW_ORDER if k in l["name"].lower()), 9)
+    return sorted(out, key=rank)
+
+
 READERS = {"codex": (read_codex, "Codex app-server"), "antigravity": (read_antigravity, "agy usage"),
            "claude": (read_claude, "Claude Code /usage")}
 
@@ -335,6 +417,7 @@ def main(ids):
             out["source"] = reader[1]
             try:
                 out.update(reader[0]())
+                out["limits"] = tidy_limits(out.get("limits") or [])
             except Exception as e:  # reported per model, others still run
                 out["error"] = str(e)[:240]
         out["checked_at"] = int(time.time())

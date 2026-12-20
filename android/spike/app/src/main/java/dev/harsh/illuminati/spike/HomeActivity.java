@@ -352,6 +352,26 @@ public class HomeActivity extends Activity implements Council.Listener {
         return c;
     }
 
+    /** The one limit to watch (under 15% left), in a sentence, or null. */
+    private String tightestLimit(List<String> ids) {
+        String who = null, name = "";
+        int min = 101;
+        Object at = null;
+        for (String id : ids) {
+            JSONArray limits = store.plan(id).optJSONArray("limits");
+            for (int i = 0; limits != null && i < limits.length(); i++) {
+                JSONObject l = limits.optJSONObject(i);
+                int left = l.optInt("left", -1);
+                if (left >= 0 && left < min) { min = left; who = nice(id); name = l.optString("name"); at = l.opt("resets_at"); }
+            }
+        }
+        if (who == null || min >= 15) return null;
+        String when = resetLine(at, "");
+        String limit = name.toLowerCase(java.util.Locale.ROOT).replace(" limit", "");
+        return who + (min == 0 ? " has used all of its " : " has " + min + "% left of its ") + limit + " limit"
+                + (when.startsWith("Resets in") ? ". It " + when.substring(0, 1).toLowerCase() + when.substring(1).replace("  \u00B7  ", ", at ") + "." : ".");
+    }
+
     /** "% left" for each limit a model reports. */
     private List<Integer> limitsLeft(String id) {
         List<Integer> out = new ArrayList<>();
@@ -412,6 +432,14 @@ public class HomeActivity extends Activity implements Council.Listener {
         ((LinearLayout.LayoutParams) refresh.getLayoutParams()).rightMargin = 0;
         head.addView(refresh);
         box.addView(head);
+        String tight = tightestLimit(ids);
+        if (tight != null) {
+            TextView t = sans(tight, 13.5f, ORANGE, Theme.sansMedium());
+            t.setPadding(dp(14), dp(10), dp(14), dp(10));
+            t.setBackground(Theme.rounded(this, Theme.ORANGE_DIM, 0, 14));
+            box.addView(t);
+            ((LinearLayout.LayoutParams) t.getLayoutParams()).bottomMargin = dp(10);
+        }
         for (int n = 0; n < ids.size(); n++) {
             String id = ids.get(n);
             JSONObject p = store.plan(id);
@@ -436,21 +464,16 @@ public class HomeActivity extends Activity implements Council.Listener {
 
             JSONArray limits = p.optJSONArray("limits");
             JSONArray lines = p.optJSONArray("lines");
-            LinearLayout rings = row();
-            rings.setGravity(Gravity.TOP);
             int shown = 0;
             for (int i = 0; limits != null && i < limits.length(); i++) {
                 JSONObject l = limits.optJSONObject(i);
                 int left = l.optInt("left", -1);
                 if (left < 0) continue;
-                String reset = l.isNull("resets_at") ? l.optString("detail") : resetText(l.opt("resets_at")).replace("  \u00B7  ", "");
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-                rings.addView(ring(left, l.optString("name"), reset), lp);
+                c.addView(gap(limitRow(left, l.optString("name"), l.opt("resets_at"), l.optString("detail")), shown == 0 ? 18 : 16, 0));
                 shown++;
             }
             if (shown > 0) {
-                while (shown++ < 2) rings.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-                c.addView(gap(rings, 16, 0));
+                c.setPadding(dp(18), dp(16), dp(18), dp(18));
             } else if (lines != null && lines.length() > 0) {
                 StringBuilder b = new StringBuilder();
                 for (int i = 0; i < lines.length(); i++) b.append(i == 0 ? "" : "\n").append(lines.optString(i));
@@ -473,33 +496,65 @@ public class HomeActivity extends Activity implements Council.Listener {
         return box;
     }
 
-    /** One limit: a ring with the % left inside, its name and when it resets underneath. */
-    private View ring(int leftPercent, String name, String reset) {
+    /**
+     * One limit as a row: its name and the % left (large, coloured by how much is left), a bar, and when it
+     * resets in your time ("Resets in 1 h 5 m · 7:20 PM").
+     */
+    private View limitRow(int leftPercent, String name, Object resetsAt, String detail) {
         int col = leftPercent < 15 ? RED : leftPercent < 40 ? ORANGE : GREEN;
         LinearLayout v = column();
-        v.setGravity(Gravity.CENTER_HORIZONTAL);
-        FrameLayout f = new FrameLayout(this);
-        View g = new View(this);
-        g.setBackground(new Gauge(leftPercent / 100f, col, SURFACE2, dp(7)));
-        f.addView(g, new FrameLayout.LayoutParams(dp(84), dp(84)));
-        LinearLayout mid = column();
-        mid.setGravity(Gravity.CENTER);
-        mid.addView(sans(leftPercent + "%", 19, TEXT, Theme.sansBold()));
-        mid.addView(sans("left", 11, MUTED, Theme.sans()));
-        f.addView(mid, new FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER));
-        v.addView(f, new LinearLayout.LayoutParams(dp(84), dp(84)));
-        TextView n = sans(name.isEmpty() ? "Limit" : name, 13, SOFT, Theme.sansMedium());
-        n.setGravity(Gravity.CENTER);
+        LinearLayout top = row();
+        top.setGravity(Gravity.BOTTOM);
+        TextView n = sans(name.isEmpty() ? "Limit" : name, 14, SOFT, Theme.sansMedium());
         n.setSingleLine(true);
         n.setEllipsize(TextUtils.TruncateAt.END);
-        v.addView(gap(n, 10, 0));
-        if (!reset.isEmpty()) {
-            TextView r = sans(reset, 11.5f, MUTED, Theme.sans());
-            r.setGravity(Gravity.CENTER);
-            r.setMaxLines(2);
-            v.addView(gap(r, 2, 0));
+        top.addView(n, weight());
+        TextView pct = sans(leftPercent + "%", 20, col, Theme.sansBold());
+        pct.setIncludeFontPadding(false);
+        top.addView(pct);
+        TextView lt = sans(" left", 12.5f, MUTED, Theme.sans());
+        lt.setPadding(0, 0, 0, dp(2));
+        top.addView(lt);
+        v.addView(top);
+
+        LinearLayout track = new LinearLayout(this);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setBackground(Theme.rounded(this, SURFACE2, 0, 4));
+        if (leftPercent > 0) {
+            View fill = new View(this);
+            fill.setBackground(Theme.rounded(this, col, 0, 4));
+            track.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, leftPercent));
         }
+        if (leftPercent < 100) track.addView(new View(this), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 100 - leftPercent));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+        tp.topMargin = dp(8);
+        v.addView(track, tp);
+
+        String when = resetLine(resetsAt, detail);
+        if (!when.isEmpty()) v.addView(gap(sans(when, 12, MUTED, Theme.sans()), 6, 0));
         return v;
+    }
+
+    /** "Resets in 1 h 5 m · 7:20 PM", "Resets in 6 days · Sun 27 Dec, 12:30 PM", in the phone's time zone. */
+    private String resetLine(Object resetsAt, String detail) {
+        if (!(resetsAt instanceof Number)) {
+            String d = detail == null ? "" : detail.replaceAll("\\s*·\\s*(\\d+h\\s*)?(\\d+m\\s*)?of\\s+\\S+.*$", "")
+                    .replaceAll("\\s*·\\s*day\\s+\\d+\\s+of\\s+\\d+.*$", "").trim();
+            return d.isEmpty() ? "" : Character.toUpperCase(d.charAt(0)) + d.substring(1);
+        }
+        long v = ((Number) resetsAt).longValue();
+        long when = v > 1_000_000_000L ? v * 1000 : System.currentTimeMillis() + v * 1000;  // epoch s or seconds-from-now
+        long ms = when - System.currentTimeMillis();
+        if (ms <= 0) return "Resetting now";
+        long min = (ms + 59_999) / 60_000;
+        String rel = min < 60 ? min + " min" : min < 24 * 60 ? (min / 60) + " h" + (min % 60 == 0 ? "" : " " + (min % 60) + " m")
+                : ((min + 12 * 60) / (24 * 60)) + " days";
+        if (rel.equals("1 days")) rel = "1 day";
+        java.text.DateFormat clock = android.text.format.DateFormat.getTimeFormat(this);
+        String at = clock.format(new java.util.Date(when));
+        if (min >= 24 * 60)
+            at = new java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(new java.util.Date(when)) + ", " + at;
+        return "Resets in " + rel + "  \u00B7  " + at;
     }
 
     // ================= side menu: projects and chats =================
