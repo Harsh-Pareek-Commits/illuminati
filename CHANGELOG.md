@@ -3,6 +3,20 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.11.0 — 2026-12-20
+
+- **New look, and a true black theme.** Every screen is redesigned: home (council members with their roles,
+  plans, projects with a code badge), project (instructions card, code card with live sync status), chat
+  (header shows the repo's sync state, new composer), diff and Settings. Line icons drawn in code replace the
+  text symbols. **Settings → Appearance** picks Black (default: true black, pixels off on OLED) or Warm dark.
+- **Repos follow GitHub by themselves; no more Pull latest.** While Illuminati is open, each connected repo is
+  checked every 2 minutes (a fetch, cheap when nothing changed), and every chat in a code project pulls first.
+  New commits show as a note in the chat; if GitHub can't be reached the chat says so and uses the phone's copy.
+  "Sync now" stays as an optional button.
+- Sync never loses work: only fast-forwards; uncommitted edits and an unpushed council change stay checked out
+  (the default branch moves underneath); while a change run uses the copy, the checkout is never switched.
+  Fetches time out after 60 s and never wait on a password prompt.
+
 ## 0.10.1 — 2026-12-20
 
 - Fix: follow-ups lost their context. A council request only got the last successful answer, so after a failed

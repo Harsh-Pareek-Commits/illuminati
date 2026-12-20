@@ -51,3 +51,6 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-20 | Registry `prompt_via`: stdin for Claude and Codex, arg (fitted to 120 KB) for agy | E2BIG on a NIFTY Desk review; agy documents no plain stdin prompt |
 | 2026-12-20 | Repo projects read-only by default; `allow_changes` only from 'Make these changes' + confirm, per request | user: no code changes, and always ask before any change |
 | 2026-12-20 | Recent conversation (last ~12 messages incl. failures) in every run | follow-ups after a failed turn had no context |
+| 2026-12-20 | Auto-sync = foreground fetch every 2 min + pull before every chat; no background job, no webhooks | user wants no Pull tap; GitHub push needs a server (not free) and a background job costs battery |
+| 2026-12-20 | Sync is fast-forward only and never moves local work (`repo.py sync`, `--stay` during a change run) | the old Pull checked out main even with an unpushed change staged |
+| 2026-12-20 | Black palette is the default; Warm dark kept as an option (Settings → Appearance) | user asked for a black theme; OLED pixels off saves battery |

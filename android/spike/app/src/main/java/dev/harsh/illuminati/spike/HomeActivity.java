@@ -8,6 +8,7 @@ import static dev.harsh.illuminati.spike.Theme.GREEN_DIM;
 import static dev.harsh.illuminati.spike.Theme.HAIR;
 import static dev.harsh.illuminati.spike.Theme.LINE;
 import static dev.harsh.illuminati.spike.Theme.MUTED;
+import static dev.harsh.illuminati.spike.Theme.ON_GOLD;
 import static dev.harsh.illuminati.spike.Theme.ORANGE;
 import static dev.harsh.illuminati.spike.Theme.ORANGE_DIM;
 import static dev.harsh.illuminati.spike.Theme.RAISED;
@@ -30,6 +31,8 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -89,7 +92,18 @@ public class HomeActivity extends Activity implements Council.Listener {
     private LinearLayout msgList;
     private View lastUserView, lastAnswerView;  // where to scroll: your last question, the latest answer
     private ScrollView msgScroll;
-    private TextView sendBtn, modePill;
+    private ImageView sendBtn;
+    private TextView modePill;
+    private final Handler ticker = new Handler(Looper.getMainLooper());
+    private final List<Object[]> syncLabels = new ArrayList<>();  // {repoPath, TextView, View dot} on this screen
+    /** While the app is open, each connected repo is checked against GitHub this often (a fetch; cheap if nothing changed). */
+    private static final long SYNC_EVERY_MS = 2 * 60_000L;
+    private final Runnable syncTick = new Runnable() {
+        @Override public void run() {
+            for (JSONObject p : store.projects()) council.syncRepo(p.optString("repoPath"), 60_000L);
+            ticker.postDelayed(this, SYNC_EVERY_MS);
+        }
+    };
     private EditText input;
     private boolean focusInput;
     private JSONObject diffMsg;  // the final message whose code change the diff screen shows
@@ -98,8 +112,7 @@ public class HomeActivity extends Activity implements Council.Listener {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Theme.init(this);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
+        Theme.window(this);
         store = Store.get(this);
         council = Council.get(this);
         try { for (Models.Model m : Models.load(this)) models.put(m.id, m); } catch (Exception ignored) { }
@@ -121,8 +134,31 @@ public class HomeActivity extends Activity implements Council.Listener {
         out.putString("s", screen.name());
     }
 
-    @Override protected void onResume() { super.onResume(); council.listen(this); show(false); }
-    @Override protected void onPause() { super.onPause(); council.unlisten(this); stopPulses(); }
+    private String themeShown;
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (themeShown != null && !themeShown.equals(store.setting("theme", Theme.BLACK))) { recreate(); return; }
+        Theme.init(this);
+        themeShown = Theme.current();
+        frame.setBackgroundColor(BG);
+        council.listen(this);
+        show(false);
+        ticker.removeCallbacks(syncTick);
+        ticker.post(syncTick);  // repos follow GitHub while the app is open, no tap needed
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        council.unlisten(this);
+        stopPulses();
+        ticker.removeCallbacks(syncTick);
+    }
+
+    @Override
+    public void onRepoSync(String repoPath) {
+        for (Object[] l : syncLabels) if (repoPath.equals(l[0])) paintSync((String) l[0], (TextView) l[1], (View) l[2]);
+    }
 
     @Override
     public void onBackPressed() {
@@ -149,6 +185,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         if (screen == Screen.PROJECT && store.project(projectId) == null) screen = Screen.PROJECTS;
         stopPulses();
         frame.removeAllViews();
+        syncLabels.clear();
         msgList = null;
         View v;
         switch (screen) {
@@ -169,35 +206,47 @@ public class HomeActivity extends Activity implements Council.Listener {
 
     private View projectsScreen() {
         LinearLayout page = column();
-        page.setPadding(dp(20), dp(18), dp(20), dp(28));
+        page.setPadding(dp(20), dp(14), dp(20), dp(32));
 
         LinearLayout brand = row();
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
-        brand.addView(logo, new LinearLayout.LayoutParams(dp(30), dp(30)));
-        TextView name = sans("Illuminati", 17, TEXT, Theme.sansBold());
+        brand.addView(logo, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        TextView name = sans("Illuminati", 18, TEXT, Theme.sansBold());
+        name.setLetterSpacing(-0.01f);
         name.setPadding(dp(10), 0, 0, 0);
         brand.addView(name, weight());
-        brand.addView(iconButton("\u2699", v -> startActivity(new Intent(this, MainActivity.class))));
+        brand.addView(iconButton(Icons.Kind.SETTINGS, v -> startActivity(new Intent(this, MainActivity.class))));
         page.addView(brand);
 
-        page.addView(gap(sans(greeting(), 32, TEXT, Theme.serif()), 28, 4));
-        page.addView(gap(sans("What should the council think about?", 15, MUTED, Theme.sans()), 0, 18));
+        page.addView(gap(sans(greeting(), 34, TEXT, Theme.serif()), 30, 6));
+        page.addView(gap(sans("What should the council think about?", 15, MUTED, Theme.sans()), 0, 20));
 
         List<String> on = council.enabledModels();
         if (on.isEmpty()) {
             LinearLayout c = card(20);
-            c.addView(sans("Set up your council", 17, TEXT, Theme.sansBold()));
+            c.addView(iconTile(Icons.Kind.SETTINGS, GOLD, GOLD_DIM));
+            c.addView(gap(sans("Set up your council", 18, TEXT, Theme.sansBold()), 14, 0));
             c.addView(gap(sans("Install the models, sign in, and pass the safety tests. It takes about 15 minutes, once.",
-                    14, SOFT, Theme.sans()), 6, 14));
+                    14, SOFT, Theme.sans()), 6, 16));
             c.addView(pill("Open Settings", true, v -> startActivity(new Intent(this, MainActivity.class))));
             page.addView(c);
         } else {
-            LinearLayout ask = row();
-            ask.setPadding(dp(18), dp(14), dp(10), dp(14));
-            ask.setBackground(Theme.rounded(this, SURFACE, LINE, 26));
-            ask.addView(sans("Ask the council\u2026", 16, MUTED, Theme.sans()), weight());
-            ask.addView(sendCircle(), new LinearLayout.LayoutParams(dp(36), dp(36)));
+            List<String> order = councilOrder(on);
+            LinearLayout ask = column();
+            ask.setPadding(dp(18), dp(16), dp(12), dp(12));
+            ask.setBackground(Theme.rounded(this, SURFACE, LINE, 24));
+            ask.addView(sans("Ask the council\u2026", 17, MUTED, Theme.sans()));
+            LinearLayout foot = row();
+            foot.setPadding(0, dp(22), 0, 0);
+            foot.addView(avatarStack(order, 24));
+            TextView who = sans(order.size() == 1 ? nice(order.get(0)) + " alone"
+                    : nice(order.get(0)) + " + " + (order.size() - 1) + (order.size() == 2 ? " critic" : " critics"),
+                    13, MUTED, Theme.sansMedium());
+            who.setPadding(dp(10), 0, 0, 0);
+            foot.addView(who, weight());
+            foot.addView(sendCircle(), new LinearLayout.LayoutParams(dp(38), dp(38)));
+            ask.addView(foot);
             ask.setOnClickListener(v -> {
                 projectId = store.projects().get(0).optString("id");
                 chatId = store.newChat(projectId).optString("id");
@@ -206,47 +255,46 @@ public class HomeActivity extends Activity implements Council.Listener {
             });
             page.addView(ask);
 
-            String arch = architect(on);
-            List<String> order = councilOrder(on);
+            page.addView(gap(sectionHead("Your council", null, null), 28, 10));
             LinearLayout cc = card(20);
-            LinearLayout r = row();
-            r.addView(avatarStack(order, 34));
-            LinearLayout txt = column();
-            txt.setPadding(dp(12), 0, dp(8), 0);
-            txt.addView(sans(nice(arch) + " designs", 15, TEXT, Theme.sansMedium()));
-            StringBuilder crit = new StringBuilder();
-            for (int i = 1; i < order.size(); i++)
-                crit.append(i == 1 ? "" : i == order.size() - 1 ? " and " : ", ").append(nice(order.get(i)));
-            txt.addView(gap(sans(crit.length() == 0 ? "No critics yet" : crit + " review", 13, MUTED, Theme.sans()), 2, 0));
-            r.addView(txt, weight());
-            TextView change = sans("Change", 14, GOLD, Theme.sansMedium());
-            change.setPadding(dp(10), dp(8), dp(4), dp(8));
-            change.setOnClickListener(v -> pickArchitect(on));
-            r.addView(change);
-            cc.addView(r);
-            page.addView(gap(cc, 12, 0));
+            cc.setPadding(0, dp(4), 0, dp(4));
+            for (int i = 0; i < order.size(); i++) {
+                String id = order.get(i);
+                if (i > 0) cc.addView(divider(66));
+                LinearLayout r = row();
+                r.setPadding(dp(16), dp(12), dp(16), dp(12));
+                r.addView(Theme.avatar(this, nice(id), color(id), 36), new LinearLayout.LayoutParams(dp(36), dp(36)));
+                LinearLayout t = column();
+                t.setPadding(dp(14), 0, dp(8), 0);
+                t.addView(sans(nice(id), 15.5f, TEXT, Theme.sansMedium()));
+                t.addView(gap(sans(i == 0 ? "Designs the answer" : "Challenges the draft", 12.5f, MUTED, Theme.sans()), 2, 0));
+                r.addView(t, weight());
+                r.addView(chip(i == 0 ? "Architect" : "Critic", i == 0 ? GOLD : SOFT, i == 0 ? GOLD_DIM : SURFACE2));
+                r.setOnClickListener(v -> pickArchitect(on));
+                cc.addView(r);
+            }
+            page.addView(cc);
+            TextView hint = sans("Tap a member to choose who designs.", 12, MUTED, Theme.sans());
+            hint.setPadding(dp(4), dp(8), 0, 0);
+            page.addView(hint);
+
+            page.addView(gap(usageCard(order), 22, 0));
         }
 
-        if (!on.isEmpty()) page.addView(gap(usageCard(councilOrder(on)), 12, 0));
-
-        LinearLayout head = row();
-        head.setPadding(dp(4), dp(26), dp(4), dp(10));
-        head.addView(label("PROJECTS"), weight());
-        TextView add = sans("+  New", 14, GOLD, Theme.sansMedium());
-        add.setOnClickListener(v -> editProject(null));
-        head.addView(add);
-        page.addView(head);
+        List<JSONObject> ps = store.projects();
+        page.addView(gap(sectionHead("Projects", String.valueOf(ps.size()), v -> editProject(null)), 30, 10));
 
         LinearLayout list = card(20);
         list.setPadding(0, dp(4), 0, dp(4));
-        List<JSONObject> ps = store.projects();
         for (int i = 0; i < ps.size(); i++) {
             JSONObject p = ps.get(i);
             if (i > 0) list.addView(divider(72));
             String id = p.optString("id");
             int n = p.optJSONArray("chats").length();
-            View rowV = listRow(tile(p.optString("name")), p.optString("name"),
-                    n + (n == 1 ? " chat" : " chats") + "  \u00B7  " + ago(p.optLong("updated")), false);
+            String repo = p.optString("repo");
+            String sub = (repo.isEmpty() ? "" : repo.substring(repo.indexOf('/') + 1) + "  \u00B7  ")
+                    + n + (n == 1 ? " chat" : " chats") + "  \u00B7  " + ago(p.optLong("updated"));
+            View rowV = listRow(tile(p.optString("name"), !repo.isEmpty()), p.optString("name"), sub, false);
             rowV.setOnClickListener(v -> { projectId = id; go(Screen.PROJECT); });
             rowV.setOnLongClickListener(v -> { confirm("Delete \u201C" + p.optString("name") + "\u201D?",
                     "Its chats are deleted too.", () -> { store.deleteProject(id); show(false); }); return true; });
@@ -256,11 +304,30 @@ public class HomeActivity extends Activity implements Council.Listener {
         return scroll(page);
     }
 
+    /** A section title, an optional count and an optional "New" button. */
+    private View sectionHead(String title, String count, View.OnClickListener onNew) {
+        LinearLayout head = row();
+        head.setPadding(dp(4), 0, 0, 0);
+        head.addView(sans(title, 18, TEXT, Theme.sansBold()));
+        if (count != null) {
+            TextView c = sans(count, 13, MUTED, Theme.sansMedium());
+            c.setPadding(dp(8), dp(2), 0, 0);
+            head.addView(c);
+        }
+        head.addView(spacer(), spacerParams());
+        if (onNew != null) {
+            TextView add = smallPill("New", Icons.Kind.PLUS, onNew);
+            ((LinearLayout.LayoutParams) add.getLayoutParams()).rightMargin = 0;
+            head.addView(add);
+        }
+        return head;
+    }
+
     /** Plan and limits per model (from each model's own tool), plus today's calls and tokens. */
     private View usageCard(List<String> ids) {
         LinearLayout c = card(20);
         LinearLayout head = row();
-        head.addView(label("PLANS & LIMITS"), weight());
+        head.addView(sans("Plans & limits", 15, TEXT, Theme.sansBold()), weight());
         long at = store.plansAt();
         boolean busy = council.refreshingPlans();
         TextView refresh = sans(busy ? "Checking\u2026" : "Refresh", 13, GOLD, Theme.sansMedium());
@@ -428,41 +495,34 @@ public class HomeActivity extends Activity implements Council.Listener {
     private View projectScreen() {
         JSONObject p = store.project(projectId);
         LinearLayout page = column();
-        page.setPadding(dp(20), dp(14), dp(20), dp(28));
+        page.setPadding(dp(20), dp(14), dp(20), dp(32));
         LinearLayout bar = row();
-        bar.addView(iconButton("\u2039", v -> go(Screen.PROJECTS)));
+        bar.addView(iconButton(Icons.Kind.BACK, v -> go(Screen.PROJECTS)));
         bar.addView(spacer(), spacerParams());
-        TextView edit = sans("Edit", 15, MUTED, Theme.sansMedium());
-        edit.setPadding(dp(10), dp(8), dp(4), dp(8));
-        edit.setOnClickListener(v -> editProject(p));
-        bar.addView(edit);
+        bar.addView(iconButton(Icons.Kind.EDIT, v -> editProject(p)));
         page.addView(bar);
 
         LinearLayout head = row();
-        head.setPadding(0, dp(18), 0, 0);
-        head.addView(tile(p.optString("name")));
+        head.setPadding(0, dp(22), 0, 0);
+        head.addView(tile(p.optString("name"), false));
         TextView title = sans(p.optString("name"), 28, TEXT, Theme.serif());
         title.setPadding(dp(14), 0, 0, 0);
         head.addView(title, weight());
         page.addView(head);
 
         String instr = p.optString("instructions").trim();
-        LinearLayout quote = row();
-        quote.setPadding(0, dp(16), 0, dp(4));
-        View rule = new View(this);
-        rule.setBackgroundColor(instr.isEmpty() ? LINE : GOLD);
-        quote.addView(rule, new LinearLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT));
-        TextView it = instr.isEmpty() ? sans("Add instructions so the council knows what this project is about", 14, GOLD, Theme.sans())
-                : sans(clip(instr, 220), 15, SOFT, Theme.serifItalic());
-        it.setPadding(dp(12), dp(2), 0, dp(2));
-        it.setLineSpacing(0, 1.2f);
-        quote.addView(it, weight());
-        quote.setOnClickListener(v -> editProject(p));
-        page.addView(quote);
+        LinearLayout ins = card(18);
+        ins.addView(label("INSTRUCTIONS"));
+        TextView it = instr.isEmpty() ? sans("Add instructions so the council knows what this project is about", 14.5f, GOLD, Theme.sans())
+                : sans(clip(instr, 260), 15, SOFT, Theme.serifItalic());
+        it.setLineSpacing(0, 1.22f);
+        ins.addView(gap(it, 8, 0));
+        ins.setOnClickListener(v -> editProject(p));
+        page.addView(gap(ins, 20, 0));
 
-        page.addView(gap(codeCard(p), 16, 0));
+        page.addView(gap(codeCard(p), 12, 0));
 
-        page.addView(gap(pill("+   New chat", true, v -> {
+        page.addView(gap(iconPill("New chat", Icons.Kind.PLUS, true, v -> {
             chatId = store.newChat(projectId).optString("id");
             focusInput = true;
             go(Screen.CHAT);
@@ -470,16 +530,16 @@ public class HomeActivity extends Activity implements Council.Listener {
 
         List<JSONObject> chats = store.chats(projectId);
         if (!chats.isEmpty()) {
-            page.addView(gap(label("CHATS"), 26, 10));
+            page.addView(gap(sectionHead("Chats", String.valueOf(chats.size()), null), 30, 10));
             LinearLayout list = card(20);
             list.setPadding(0, dp(4), 0, dp(4));
             for (int i = 0; i < chats.size(); i++) {
                 JSONObject c = chats.get(i);
                 String id = c.optString("id");
-                if (i > 0) list.addView(divider(16));
+                if (i > 0) list.addView(divider(62));
                 boolean live = council.isRunning(id);
                 String st = live ? "Debating now" : lastState(id);
-                View r = listRow(null, c.optString("title"),
+                View r = listRow(iconTile(Icons.Kind.CHAT, live ? GOLD : SOFT, live ? GOLD_DIM : SURFACE2), c.optString("title"),
                         (st.isEmpty() ? "" : st + "  \u00B7  ") + ago(c.optLong("updated")), live);
                 r.setOnClickListener(v -> { chatId = id; go(Screen.CHAT); });
                 r.setOnLongClickListener(v -> { confirm("Delete this chat?", null, () -> { store.deleteChat(id); show(false); }); return true; });
@@ -508,13 +568,19 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout root = column();
 
         LinearLayout bar = row();
-        bar.setPadding(dp(16), dp(12), dp(16), dp(10));
-        bar.addView(iconButton("\u2039", v -> go(Screen.PROJECT)));
+        bar.setPadding(dp(14), dp(10), dp(16), dp(10));
+        bar.addView(iconButton(Icons.Kind.BACK, v -> go(Screen.PROJECT)));
+        LinearLayout heads = column();
+        heads.setPadding(dp(12), 0, dp(10), 0);
         TextView title = sans(c.optString("title"), 16, TEXT, Theme.sansMedium());
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(dp(12), 0, dp(10), 0);
-        bar.addView(title, weight());
+        heads.addView(title);
+        JSONObject proj = store.projectOfChat(chatId);
+        String repoPath = proj == null ? "" : proj.optString("repoPath");
+        if (!repoPath.isEmpty()) heads.addView(gap(syncLine(repoPath, 11.5f), 2, 0));
+        else if (proj != null) heads.addView(gap(sans(proj.optString("name"), 11.5f, MUTED, Theme.sans()), 2, 0));
+        bar.addView(heads, weight());
         List<String> on = council.enabledModels();
         if (!on.isEmpty()) bar.addView(avatarStack(councilOrder(on), 24));
         root.addView(bar);
@@ -532,9 +598,8 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout dock = column();
         dock.setPadding(dp(12), dp(4), dp(12), dp(12));
         LinearLayout box = column();
-        box.setPadding(dp(16), dp(10), dp(8), dp(8));
-        box.setBackground(Theme.rounded(this, SURFACE, LINE, 26));
-        box.setElevation(dp(6));
+        box.setPadding(dp(16), dp(12), dp(8), dp(8));
+        box.setBackground(Theme.rounded(this, SURFACE, LINE, 24));
         input = new EditText(this);
         input.setHint("Ask the council, or @mention one model\u2026");
         input.setHintTextColor(MUTED);
@@ -549,15 +614,15 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout tools = row();
         tools.setPadding(0, dp(6), 0, 0);
         modePill = sans("", 13, SOFT, Theme.sansMedium());
-        modePill.setPadding(dp(12), dp(7), dp(12), dp(7));
-        modePill.setBackground(Theme.rounded(this, SURFACE2, 0, 16));
+        modePill.setPadding(dp(12), dp(7), dp(10), dp(7));
+        modePill.setBackground(Theme.rounded(this, SURFACE2, 0, 12));
         modePill.setOnClickListener(v -> pickMode());
         updateModePill();
         tools.addView(modePill);
         tools.addView(spacer(), spacerParams());
         sendBtn = sendCircle();
         sendBtn.setOnClickListener(v -> { if (council.isRunning(chatId)) council.stop(chatId); else send(); });
-        tools.addView(sendBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        tools.addView(sendBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
         box.addView(tools);
         LinearLayout mentionBar = row();
         mentionBar.setPadding(dp(4), 0, 0, dp(8));
@@ -645,7 +710,8 @@ public class HomeActivity extends Activity implements Council.Listener {
 
     private void updateModePill() {
         String m = store.setting("mode", "standard");
-        modePill.setText((m.equals("quick") ? "Quick" : m.equals("deep") ? "Deep" : "Standard") + "  \u25BE");
+        modePill.setText(m.equals("quick") ? "Quick" : m.equals("deep") ? "Deep" : "Standard");
+        withIcon(modePill, Icons.Kind.DOWN, MUTED, true);
     }
 
     private void pickMode() {
@@ -672,10 +738,9 @@ public class HomeActivity extends Activity implements Council.Listener {
         if (msgList == null) return;
         stopPulses();
         boolean busy = council.isRunning(chatId);
-        sendBtn.setText(busy ? "\u25A0" : "\u2191");
-        sendBtn.setTextSize(busy ? 14 : 19);
-        sendBtn.setTextColor(busy ? RED : BG);
-        ((GradientDrawable) sendBtn.getBackground()).setColor(busy ? RED_DIM : GOLD);
+        sendBtn.setImageDrawable(new Icons(busy ? Icons.Kind.STOP : Icons.Kind.SEND, busy ? RED : ON_GOLD, dp(2.2f)));
+        sendBtn.setBackground(Theme.oval(busy ? RED_DIM : GOLD));
+        sendBtn.setContentDescription(busy ? "Stop" : "Send");
         msgList.removeAllViews();
         lastUserView = null;
         lastAnswerView = null;
@@ -710,8 +775,8 @@ public class HomeActivity extends Activity implements Council.Listener {
         e.addView(gap(sub, 0, 24));
         for (String s : SUGGESTIONS) {
             TextView chip = sans(s, 14, SOFT, Theme.sans());
-            chip.setPadding(dp(16), dp(12), dp(16), dp(12));
-            chip.setBackground(Theme.rounded(this, BG, LINE, 16));
+            chip.setPadding(dp(16), dp(13), dp(16), dp(13));
+            chip.setBackground(Theme.rounded(this, SURFACE, HAIR, 14));
             chip.setOnClickListener(v -> { input.setText(s); input.setSelection(s.length()); input.requestFocus(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(8);
@@ -767,7 +832,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         t.setLineSpacing(0, 1.15f);
         t.setPadding(dp(16), dp(11), dp(16), dp(11));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(SURFACE2);
+        g.setColor(Theme.RAISED);
         float r = dp(20);
         g.setCornerRadii(new float[]{r, r, r, r, dp(6), dp(6), r, r});
         t.setBackground(g);
@@ -787,7 +852,11 @@ public class HomeActivity extends Activity implements Council.Listener {
         b.setLayoutParams(lp);
 
         LinearLayout head = row();
-        head.addView(sans("\u2726  Council answer", 13.5f, answer.isEmpty() ? RED : GOLD, Theme.sansBold()), weight());
+        int accent = answer.isEmpty() ? RED : GOLD;
+        head.addView(Theme.icon(this, Icons.Kind.SPARK, accent), new LinearLayout.LayoutParams(dp(16), dp(16)));
+        TextView ht = sans("Council answer", 13.5f, accent, Theme.sansBold());
+        ht.setPadding(dp(8), 0, 0, 0);
+        head.addView(ht, weight());
         head.addView(stateChip(state, debate, f.optBoolean("resolved")));
         b.addView(head);
 
@@ -825,11 +894,11 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout actions = row();
         actions.setPadding(0, dp(14), 0, 0);
         if (!answer.isEmpty() && repo == null) {
-            actions.addView(smallPill("Copy", v -> {
+            actions.addView(smallPill("Copy", Icons.Kind.COPY, v -> {
                 ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("answer", answer));
                 toast("Copied");
             }));
-            actions.addView(smallPill("Share", v -> {
+            actions.addView(smallPill("Share", Icons.Kind.SHARE, v -> {
                 Intent share = new Intent(Intent.ACTION_SEND);
                 share.setType("text/plain");
                 share.putExtra(Intent.EXTRA_TEXT, answer);
@@ -886,40 +955,96 @@ public class HomeActivity extends Activity implements Council.Listener {
     // ================= code: repo connection, change summary, diff =================
 
     private View codeCard(JSONObject p) {
-        LinearLayout c = card(20);
+        LinearLayout c = card(18);
         String pid = p.optString("id");
         if (p.optString("repo").isEmpty()) {
-            c.addView(sans("Code", 12, MUTED, Theme.sansMedium()));
+            LinearLayout r = row();
+            r.addView(iconTile(Icons.Kind.CODE, GOLD, GOLD_DIM));
+            TextView h = sans("Code", 15.5f, TEXT, Theme.sansMedium());
+            h.setPadding(dp(14), 0, 0, 0);
+            r.addView(h, weight());
+            c.addView(r);
             c.addView(gap(sans("Connect a GitHub repo and the council can read your code and advise. It changes "
-                    + "code only when you tap Make these changes and confirm.", 14, SOFT, Theme.sans()), 6, 12));
-            c.addView(pill("Connect a GitHub repo", false, v -> connectRepo(pid)));
+                    + "code only when you tap Make these changes and confirm.", 14, SOFT, Theme.sans()), 12, 14));
+            c.addView(iconPill("Connect a GitHub repo", Icons.Kind.BRANCH, false, v -> connectRepo(pid)));
             return c;
         }
         LinearLayout r = row();
-        TextView mark = sans("</>", 13, GOLD, Theme.sansBold());
-        mark.setGravity(Gravity.CENTER);
-        mark.setBackground(Theme.rounded(this, GOLD_DIM, 0, 10));
-        r.addView(mark, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        r.addView(iconTile(Icons.Kind.CODE, GOLD, GOLD_DIM));
         LinearLayout t = column();
-        t.setPadding(dp(12), 0, 0, 0);
-        t.addView(sans(p.optString("repo"), 15, TEXT, Theme.sansMedium()));
-        t.addView(gap(sans("Branch " + p.optString("branch", "main") + "  \u00B7  read-only; changes only when you approve",
-                12.5f, MUTED, Theme.sans()), 2, 0));
+        t.setPadding(dp(14), 0, 0, 0);
+        TextView name = sans(p.optString("repo"), 15.5f, TEXT, Theme.sansMedium());
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        t.addView(name);
+        t.addView(gap(sans("Read-only  \u00B7  changes only when you approve", 12.5f, MUTED, Theme.sans()), 2, 0));
         r.addView(t, weight());
+        r.addView(chip(p.optString("branch", "main"), SOFT, SURFACE2));
         c.addView(r);
+
+        LinearLayout status = row();
+        status.setPadding(dp(12), dp(10), dp(12), dp(10));
+        status.setBackground(Theme.rounded(this, BG, HAIR, 12));
+        status.addView(syncLine(p.optString("repoPath"), 12.5f), weight());
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sl.topMargin = dp(14);
+        c.addView(status, sl);
+        TextView how = sans("Follows GitHub by itself: checked every 2 minutes while Illuminati is open, and "
+                + "always right before a chat starts.", 12, MUTED, Theme.sans());
+        how.setLineSpacing(0, 1.15f);
+        c.addView(gap(how, 8, 0));
+
         LinearLayout acts = row();
         acts.setPadding(0, dp(12), 0, 0);
-        acts.addView(smallPill("Pull latest", v -> {
-            toast("Pulling the latest code\u2026");
-            council.repoCommand(res -> toast(res.optBoolean("ok") ? "Up to date: " + res.optString("head")
-                    : "Couldn't pull: " + res.optString("error")), "pull", p.optString("repoPath"));
+        acts.addView(smallPill("Sync now", Icons.Kind.SYNC, v -> {
+            String path = p.optString("repoPath");
+            if (council.isSyncing(path)) return;
+            new Thread(() -> council.syncNow(path, false)).start();
         }));
-        acts.addView(smallPill("Disconnect", v -> dialog().setTitle("Disconnect " + p.optString("repo") + "?")
+        acts.addView(smallPill("Disconnect", null, v -> dialog().setTitle("Disconnect " + p.optString("repo") + "?")
                 .setMessage("The council stops reading this repo. The copy on the phone stays; connect again to reuse it.")
                 .setPositiveButton("Disconnect", (d, w) -> { store.setRepo(pid, null, null, null); show(false); })
                 .setNegativeButton("Cancel", null).show()));
         c.addView(acts);
         return c;
+    }
+
+    /** "Synced 2 min ago · a1b2c3d Fix strikes" with a status dot; kept current while the screen is open. */
+    private View syncLine(String repoPath, float sp) {
+        LinearLayout r = row();
+        View dot = new View(this);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(7), dp(7));
+        dl.rightMargin = dp(7);
+        r.addView(dot, dl);
+        TextView t = sans("", sp, MUTED, Theme.sans());
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        r.addView(t, weight());
+        paintSync(repoPath, t, dot);
+        syncLabels.add(new Object[]{repoPath, t, dot});
+        return r;
+    }
+
+    private void paintSync(String repoPath, TextView t, View dot) {
+        JSONObject p = null;
+        for (JSONObject x : store.projects()) if (repoPath.equals(x.optString("repoPath"))) { p = x; break; }
+        JSONObject s = p == null ? null : p.optJSONObject("sync");
+        int col;
+        String text;
+        if (council.isSyncing(repoPath)) { text = "Checking GitHub for new commits\u2026"; col = GOLD; }
+        else if (s == null) { text = "Not synced yet  \u00B7  syncs when a chat starts"; col = MUTED; }
+        else if (s.optBoolean("ok") && s.optString("on").startsWith("illuminati/")) {
+            text = "Reading your unpushed change on " + s.optString("on") + "  \u00B7  " + s.optString("branch")
+                    + " is up to date underneath";
+            col = GOLD;
+        } else if (s.optBoolean("ok")) {
+            String head = s.optString("head");
+            text = "Up to date  \u00B7  " + ago(s.optLong("at")) + (head.isEmpty() ? "" : "  \u00B7  " + head);
+            col = GREEN;
+        } else { text = "Couldn't reach GitHub  \u00B7  " + ago(s.optLong("at")) + "  \u00B7  using the phone's copy"; col = ORANGE; }
+        t.setText(text);
+        t.setTextColor(col == GREEN ? MUTED : col);
+        dot.setBackground(Theme.oval(col));
     }
 
     private void connectRepo(String pid) {
@@ -964,6 +1089,7 @@ public class HomeActivity extends Activity implements Council.Listener {
             if (res.optBoolean("ok")) {
                 store.setRepo(pid, name, path, res.optString("branch", "main"));
                 toast("Connected " + name);
+                council.syncRepo(path, 0);  // records the first "Up to date" right away
                 show(false);
             } else {
                 dialog().setTitle("Couldn't download " + name).setMessage(res.optString("error"))
@@ -1026,13 +1152,13 @@ public class HomeActivity extends Activity implements Council.Listener {
         boolean pushed = f.optBoolean("pushed");
         LinearLayout acts = row();
         acts.setPadding(0, dp(12), 0, 0);
-        acts.addView(smallPill("View diff", v -> { diffMsg = f; go(Screen.DIFF); }));
+        acts.addView(smallPill("View diff", Icons.Kind.CODE, v -> { diffMsg = f; go(Screen.DIFF); }));
         if (!pr.isEmpty()) {
             acts.addView(smallPill("Open pull request \u2197", v -> startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pr)))));
         } else if (pushed) {
             acts.addView(smallPill("Create pull request", v -> createPr(f, repo)));
         } else {
-            acts.addView(smallPill("Push branch", v -> pushChange(f, repo)));
+            acts.addView(smallPill("Push branch", Icons.Kind.BRANCH, v -> pushChange(f, repo)));
         }
         box.addView(acts);
         TextView st = sans(!pr.isEmpty() ? "Pull request open" : pushed ? "Pushed to " + branch : "On the phone only, branch " + branch,
@@ -1118,7 +1244,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout root = column();
         LinearLayout bar = row();
         bar.setPadding(dp(16), dp(12), dp(16), dp(10));
-        bar.addView(iconButton("\u2039", v -> go(Screen.CHAT)));
+        bar.addView(iconButton(Icons.Kind.BACK, v -> go(Screen.CHAT)));
         JSONObject repo = diffMsg.optJSONObject("repo");
         TextView title = sans("Changes  \u00B7  " + (repo == null ? "" : repo.optString("branch")), 15, TEXT, Theme.sansMedium());
         title.setPadding(dp(12), 0, 0, 0);
@@ -1189,7 +1315,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         col.setPadding(dp(10), 0, 0, 0);
         SpannableStringBuilder hd = new SpannableStringBuilder(m.optString("name"));
         hd.setSpan(new Theme.FontSpan(Theme.sansBold()), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        hd.setSpan(new ForegroundColorSpan(TEXT), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        hd.setSpan(new ForegroundColorSpan(Theme.blend(color(agent), TEXT, 0.35f)), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         boolean code = m.has("files") || "scout".equals(kind);
         if ("direct".equals(kind)) code = false;
         String what = "scout".equals(kind) ? "reading the project" : "draft".equals(kind) ? (code ? "first change" : "first draft")
@@ -1365,18 +1491,45 @@ public class HomeActivity extends Activity implements Council.Listener {
         return f;
     }
 
-    private View tile(String name) {
-        TextView t = sans(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(), 20, GOLD, Theme.serifBold());
+    private View tile(String name, boolean code) {
+        TextView t = sans(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(java.util.Locale.ROOT), 19, GOLD, Theme.serifBold());
         t.setGravity(Gravity.CENTER);
         t.setIncludeFontPadding(false);
-        t.setBackground(Theme.rounded(this, GOLD_DIM, 0, 12));
-        t.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
-        return t;
+        t.setBackground(Theme.rounded(this, GOLD_DIM, Theme.GOLD_LINE, 13));
+        if (!code) { t.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42))); return t; }
+        FrameLayout f = new FrameLayout(this);
+        f.addView(t, new FrameLayout.LayoutParams(dp(42), dp(42)));
+        ImageView badge = Theme.icon(this, Icons.Kind.CODE, GOLD);
+        badge.setPadding(dp(3), dp(3), dp(3), dp(3));
+        badge.setBackground(Theme.rounded(this, SURFACE2, BG, 8));
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.END | Gravity.BOTTOM);
+        f.addView(badge, bl);
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
+        return f;
+    }
+
+    /** A rounded square with a line icon: leads a row or a card. */
+    private View iconTile(Icons.Kind kind, int fg, int bg) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(Theme.rounded(this, bg, 0, 12));
+        ImageView i = Theme.icon(this, kind, fg);
+        f.addView(i, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        return f;
+    }
+
+    /** A small rounded label, e.g. Architect, a branch name. */
+    private TextView chip(String text, int fg, int bg) {
+        TextView c = sans(text, 11.5f, fg, Theme.sansMedium());
+        c.setPadding(dp(9), dp(3), dp(9), dp(4));
+        c.setBackground(Theme.rounded(this, bg, 0, 9));
+        c.setSingleLine(true);
+        return c;
     }
 
     private View listRow(View lead, String title, String sub, boolean live) {
         LinearLayout r = row();
-        r.setPadding(dp(16), dp(13), dp(16), dp(13));
+        r.setPadding(dp(16), dp(13), dp(14), dp(13));
         if (lead != null) r.addView(lead);
         LinearLayout c = column();
         c.setPadding(lead == null ? 0 : dp(14), 0, dp(8), 0);
@@ -1388,10 +1541,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         subRow.setPadding(0, dp(3), 0, 0);
         if (live) {
             View dot = new View(this);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(GOLD);
-            dot.setBackground(g);
+            dot.setBackground(Theme.oval(GOLD));
             LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(7), dp(7));
             dl.rightMargin = dp(6);
             subRow.addView(dot, dl);
@@ -1402,12 +1552,15 @@ public class HomeActivity extends Activity implements Council.Listener {
             a.start();
             pulses.add(a);
         }
-        TextView s = sans(sub, 13, live ? GOLD : MUTED, Theme.sans());
+        TextView s = sans(sub, 12.5f, live ? GOLD : MUTED, Theme.sans());
         s.setSingleLine(true);
+        s.setEllipsize(TextUtils.TruncateAt.END);
         subRow.addView(s);
         c.addView(subRow);
         r.addView(c, weight());
-        r.addView(sans("\u203A", 20, MUTED, Theme.sans()));
+        r.addView(Theme.icon(this, Icons.Kind.CHEVRON, Theme.blend(MUTED, BG, 0.25f)),
+                new LinearLayout.LayoutParams(dp(16), dp(16)));
+        r.setBackground(ripple(0));
         return r;
     }
 
@@ -1420,43 +1573,61 @@ public class HomeActivity extends Activity implements Council.Listener {
         return d;
     }
 
-    private TextView iconButton(String glyph, View.OnClickListener l) {
-        boolean back = glyph.equals("\u2039");
-        TextView t = sans(glyph, back ? 24 : 18, SOFT, Theme.sans());
-        t.setGravity(Gravity.CENTER);
-        t.setIncludeFontPadding(false);
-        t.setPadding(0, 0, 0, back ? dp(3) : 0);
-        t.setBackground(Theme.rounded(this, SURFACE, 0, 18));
-        t.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
-        t.setOnClickListener(l);
-        return t;
+    /** A round icon button (back, settings, edit). */
+    private View iconButton(Icons.Kind kind, View.OnClickListener l) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(Theme.rounded(this, SURFACE, HAIR, 20));
+        f.addView(Theme.icon(this, kind, SOFT), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        f.setContentDescription(kind.name().toLowerCase(java.util.Locale.US));
+        f.setOnClickListener(l);
+        return f;
     }
 
-    private TextView sendCircle() {
-        TextView s = sans("\u2191", 19, BG, Theme.sansBold());
-        s.setGravity(Gravity.CENTER);
-        s.setIncludeFontPadding(false);
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(GOLD);
-        s.setBackground(g);
+    private ImageView sendCircle() {
+        ImageView s = new ImageView(this);
+        s.setImageDrawable(new Icons(Icons.Kind.SEND, ON_GOLD, dp(2.2f)));
+        s.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        s.setPadding(dp(9), dp(9), dp(9), dp(9));
+        s.setBackground(Theme.oval(GOLD));
+        s.setContentDescription("Send");
         return s;
     }
 
     private TextView pill(String text, boolean primary, View.OnClickListener l) {
-        TextView b = sans(text, 16, primary ? BG : GOLD, Theme.sansBold());
+        TextView b = sans(text, 15.5f, primary ? ON_GOLD : GOLD, Theme.sansBold());
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(18), dp(14), dp(18), dp(14));
-        b.setBackground(Theme.rounded(this, primary ? GOLD : SURFACE, primary ? 0 : LINE, 26));
+        b.setBackground(Theme.rounded(this, primary ? GOLD : SURFACE2, primary ? 0 : LINE, 16));
         b.setOnClickListener(l);
         b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return b;
     }
 
-    private TextView smallPill(String text, View.OnClickListener l) {
+    /** A full-width button with an icon centred beside its label. */
+    private View iconPill(String text, Icons.Kind kind, boolean primary, View.OnClickListener l) {
+        LinearLayout b = row();
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(18), dp(14), dp(18), dp(14));
+        b.setBackground(Theme.rounded(this, primary ? GOLD : SURFACE2, primary ? 0 : LINE, 16));
+        int fg = primary ? ON_GOLD : GOLD;
+        b.addView(Theme.icon(this, kind, fg), new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView t = sans(text, 15.5f, fg, Theme.sansBold());
+        t.setPadding(dp(8), 0, 0, 0);
+        b.addView(t);
+        b.setOnClickListener(l);
+        b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return b;
+    }
+
+    private TextView smallPill(String text, View.OnClickListener l) { return smallPill(text, null, l); }
+
+    private TextView smallPill(String text, Icons.Kind icon, View.OnClickListener l) {
         TextView b = sans(text, 13, SOFT, Theme.sansMedium());
-        b.setPadding(dp(12), dp(7), dp(12), dp(7));
-        b.setBackground(Theme.rounded(this, BG, LINE, 16));
+        b.setPadding(dp(icon == null ? 12 : 10), dp(8), dp(12), dp(8));
+        b.setBackground(Theme.rounded(this, SURFACE2, HAIR, 11));
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        if (icon != null) withIcon(b, icon, SOFT);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = dp(8);
@@ -1464,14 +1635,32 @@ public class HomeActivity extends Activity implements Council.Listener {
         return b;
     }
 
+    private void withIcon(TextView t, Icons.Kind kind, int color) { withIcon(t, kind, color, false); }
+
+    /** A line icon beside a label, sized to the text: before it, or after it with end=true. */
+    private void withIcon(TextView t, Icons.Kind kind, int color, boolean end) {
+        int size = Math.round(t.getTextSize() * 1.15f);
+        Icons d = new Icons(kind, color, dp(1.8f));
+        d.setBounds(0, 0, size, size);
+        t.setCompoundDrawablesRelative(end ? null : d, null, end ? d : null, null);
+        t.setCompoundDrawablePadding(dp(6));
+    }
+
+    /** Pressed state for rows: a soft highlight (API 21+ ripple, masked to the row). */
+    private android.graphics.drawable.Drawable ripple(int radiusDp) {
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Theme.blend(BG, TEXT, 0.10f)), null,
+                Theme.rounded(this, 0xFF000000, 0, radiusDp));
+    }
+
     private TextView label(String s) {
-        TextView t = sans(s, 12, MUTED, Theme.sansMedium());
-        t.setLetterSpacing(0.1f);
+        TextView t = sans(s, 11, MUTED, Theme.sansBold());
+        t.setLetterSpacing(0.12f);
         return t;
     }
 
     private AlertDialog.Builder dialog() {
-        return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        return new AlertDialog.Builder(this, R.style.IlluminatiDialog);
     }
 
     private void confirm(String q, String detail, Runnable yes) {
@@ -1538,7 +1727,7 @@ public class HomeActivity extends Activity implements Council.Listener {
     private LinearLayout card(int radius) {
         LinearLayout c = column();
         c.setPadding(dp(18), dp(16), dp(18), dp(16));
-        c.setBackground(Theme.rounded(this, SURFACE, HAIR, radius));
+        c.setBackground(Theme.rounded(this, SURFACE, LINE, radius));
         c.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return c;
     }

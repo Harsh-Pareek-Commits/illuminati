@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_bg">#0E0F13</color>
+    <color name="gold">#E9BC62</color>
+    <color name="dialog_bg">#141417</color>
+    <color name="dialog_line">#2A2A30</color>
+    <color name="dialog_text">#F4F4F6</color>
+    <color name="dialog_muted">#A3A3AC</color>
 </resources>

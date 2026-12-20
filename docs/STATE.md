@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-20, v0.9.0: repo mode (GitHub, edits, diff, push/PR) and usage.
+**Last update:** 2026-12-20, v0.11.0: redesign + black theme; repos auto-sync (2 min while open, and before every chat).
 
 ## Done
 
@@ -58,3 +58,4 @@ Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle
 - v0.9.1: usage readers and gh sign-in fix. Unverified on phone: Claude /usage screen scrape (layout may differ), `agy usage --json` schema (falls back to its text rows), Codex app-server on 0.179.
 - Antigravity terms: headless `agy -p` called as a tool from another harness is allowed; using its credentials directly or as a raw model proxy for an external agent loop is not. Illuminati only runs the unmodified CLI.
 - v0.10.0: repo read-only by default (engine `read_only_context`, prompts carry `code`), change runs only after per-request confirmation (`allow_changes`).
+- v0.11.0: redesigned UI (Black default, Warm option), auto-sync replaces Pull latest. Not yet seen on the phone: the new screens (no emulator here; compiled against android-all only), sync timing and battery with a real repo.
