@@ -22,7 +22,7 @@ Keep the memory files current: any commit that changes behavior, adds or moves a
 1. Correctness and security
 2. Token and subscription-quota use
 3. Phone performance and battery
-4. Zero spend beyond the existing subscriptions: no API keys, paid services or servers
+4. Zero spend beyond the existing subscriptions: no paid API keys, paid services or servers (free keys with no billing are allowed: see DECISIONS, 2026-12-20)
 
 ## Model calls
 

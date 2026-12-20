@@ -41,7 +41,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\
 URL = re.compile(r"https://[^\s\"'<>\x1b\x07]+")
 OSC8 = re.compile(r"\x1b\]8;[^;]*;(https://[^\x07\x1b]+)(?:\x07|\x1b\\)")
 DEVICE_CODE = re.compile(r"\b[A-Z0-9]{4,5}-[A-Z0-9]{4,5}\b")
-SECRET = re.compile(r"gh[opsur]_[0-9A-Za-z]{20,}|sk-ant-[0-9A-Za-z_\-]+|eyJ[0-9A-Za-z_\-.]{20,}|ya29\.[0-9A-Za-z_\-.]+|1//[0-9A-Za-z_\-]{20,}")
+SECRET = re.compile(r"gh[opsur]_[0-9A-Za-z]{20,}|sk-ant-[0-9A-Za-z_\-]+|eyJ[0-9A-Za-z_\-.]{20,}|ya29\.[0-9A-Za-z_\-.]+|1//[0-9A-Za-z_\-]{20,}|AIza[0-9A-Za-z_\-]{30,}|gsk_[0-9A-Za-z]{20,}|sk-or-v1-[0-9A-Za-z]{20,}")
 CODE_PROMPT = re.compile(r"(paste|enter).{0,40}code|authorization code", re.IGNORECASE)
 
 

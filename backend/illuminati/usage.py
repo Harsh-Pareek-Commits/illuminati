@@ -2,10 +2,11 @@
 
     python3 -m illuminati.usage claude codex antigravity     -> one JSON line per model
 
-Output per model: {"model", "plan", "limits": [{"name", "left", "resets_at", "detail"}], "lines", "error", "source"}
+Output per model: {"model", "plan", "limits": [{"name", "left", "resets_at", "detail"}], "lines", "notes", "error", "source"}
   left       = percent left (0-100), or null when only text is known
   resets_at  = Unix seconds, or null
   lines      = the tool's own text rows, shown as they are when they can't be parsed into bars
+  notes      = short plain sentences shown under the bars (free-key models: calls made here, published limits)
 
 Never guesses: anything the tool doesn't report stays null. No sign-in token is read or sent by this code;
 each tool uses its own sign-in. Called rarely (on open, after a debate, or on Refresh), never in a loop.
@@ -407,10 +408,102 @@ READERS = {"codex": (read_codex, "Codex app-server"), "antigravity": (read_antig
            "claude": (read_claude, "Claude Code /usage")}
 
 
+# ---------- free-key models (illuminati.freeapi): the provider's own numbers, plus calls counted here ----------
+
+REGISTRY = os.environ.get("ILLUMINATI_REGISTRY", "/opt/illuminati/models.json")
+
+
+def parse_duration(text):
+    """Groq-style reset '2m59.56s' / '7.66s' / '1h2m' -> seconds, else None."""
+    if not text:
+        return None
+    text = str(text).strip()
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    parts = re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", text)
+    if not parts or "".join(a + b for a, b in parts) != text:
+        return None
+    mult = {"h": 3600, "m": 60, "s": 1, "ms": 0.001}
+    return sum(float(a) * mult[b] for a, b in parts)
+
+
+def free_limits(entry, state, key_info=None, now=None):
+    """Rows for a free-key model. Only numbers the provider sent; the call count is what this phone made."""
+    now = now or time.time()
+    out = {"plan": "Free key", "limits": [], "notes": []}
+    info = (key_info or {}).get("free_model_daily_requests") if isinstance(key_info, dict) else None
+    if isinstance(info, dict) and isinstance(info.get("limit"), (int, float)) and info["limit"] > 0:
+        left = info.get("remaining")
+        if not isinstance(left, (int, float)):
+            left = info["limit"] - (info.get("used") or 0)
+        out["limits"].append({"name": "Daily limit", "left": round(max(0, min(100, 100 * left / info["limit"])), 1),
+                              "resets_at": None, "detail": f"{int(left)} of {int(info['limit'])} free requests left"})
+    h = (state or {}).get("headers") or {}
+    try:
+        limit, left = float(h["x-ratelimit-limit-requests"]), float(h["x-ratelimit-remaining-requests"])
+    except (KeyError, ValueError, TypeError):
+        limit = left = None
+    if not out["limits"] and limit and limit > 0:
+        at = state.get("headers_at") or now
+        wait = parse_duration(h.get("x-ratelimit-reset-requests"))
+        resets = int(at + wait) if wait is not None else None
+        if resets and resets <= now:  # the window has started again since the last call
+            out["limits"].append({"name": entry.get("limit_window") or "Request limit", "left": 100.0,
+                                  "resets_at": None, "detail": "full again since your last call"})
+        else:
+            out["limits"].append({"name": entry.get("limit_window") or "Request limit",
+                                  "left": round(max(0, min(100, 100 * left / limit)), 1), "resets_at": resets,
+                                  "detail": f"{int(left)} of {int(limit)} requests left at your last call"})
+    calls = [t for t in (state or {}).get("calls", []) if isinstance(t, (int, float)) and now - t < 86400]
+    out["notes"].append(f"{len(calls)} request{'s' if len(calls) != 1 else ''} in the last 24 hours from this phone")
+    if entry.get("free_limits"):
+        out["notes"].append(str(entry["free_limits"])[:160])
+    return out
+
+
+def free_args(entry):
+    """(base, key name) when the model runs through freeapi.py, else None. Read from its own command."""
+    cmd = entry.get("command") or []
+    if not any(str(a).endswith("freeapi.py") for a in cmd):
+        return None
+    opt = lambda k: cmd[cmd.index(k) + 1] if k in cmd and cmd.index(k) + 1 < len(cmd) else ""
+    return (opt("--base"), opt("--key")) if opt("--key") else None
+
+
+def read_free(entry):
+    from . import freeapi
+    base, name = free_args(entry)
+    try:
+        with open(freeapi.state_path(name), encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    key_info = None
+    base = freeapi.check_base(base)
+    if "openrouter.ai" in base:  # OpenRouter reports the free-model quota itself; this call uses none of it
+        doc, _ = freeapi.request(base + "/key", freeapi.read_key(name))
+        key_info = doc.get("data") if isinstance(doc, dict) else None
+    return free_limits(entry, state, key_info)
+
+
+def registry():
+    try:
+        with open(REGISTRY, encoding="utf-8") as f:
+            return {m["id"]: m for m in json.load(f)["models"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
 def main(ids):
+    reg = registry()
     for mid in ids:
         out = {"model": mid, "plan": None, "limits": [], "lines": [], "error": None}
         reader = READERS.get(mid)
+        entry = reg.get(mid) or {}
+        if not reader and free_args(entry):
+            reader = (lambda e=entry: read_free(e), "the provider's own numbers")
         if not reader:
             out["error"] = "This model has no usage reader yet."
         else:

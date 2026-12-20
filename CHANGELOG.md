@@ -3,6 +3,23 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.15.0 — 2026-12-20
+
+- **Free models in the council.** Three new built-in models take a free API key (no card): **Gemini API**
+  (Google AI Studio, gemini-3.5-flash), **OpenRouter** (its free-models router) and **Groq** (gpt-oss-120b).
+  Sign-in opens the provider's key page; you paste the key, it's checked with a call that uses no quota and
+  saved on the phone only (0600, never shown). They join the council after the same safety tests as the others.
+- **Add a free-key model** in Settings → Council models takes any OpenAI-compatible API with a free tier
+  (name, https address, model id, key page).
+- **Your code stays private by default.** Free tiers may keep prompts (Google says its free tier is used to
+  improve its products), so free-key models sit out of code chats and say why. Tap the model → **Let it see
+  repo code** to allow one.
+- **Usage for free keys:** OpenRouter's own free-request count, Groq's daily request limit from its replies,
+  plus how many requests this phone made in the last 24 hours and the provider's published limits.
+- Settings now says plainly what works free: Antigravity with a free Google account; Gemini API, OpenRouter and
+  Groq with free keys. Claude has no free plan that works here, and Codex in the terminal may need a paid
+  ChatGPT plan.
+
 ## 0.14.1 — 2026-12-20
 
 - **Usage, readable.** Each limit is a row: its name, the % left in large coloured digits, a bar, and when it
