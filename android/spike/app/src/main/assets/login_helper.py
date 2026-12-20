@@ -42,7 +42,13 @@ URL = re.compile(r"https://[^\s\"'<>\x1b\x07]+")
 OSC8 = re.compile(r"\x1b\]8;[^;]*;(https://[^\x07\x1b]+)(?:\x07|\x1b\\)")
 DEVICE_CODE = re.compile(r"\b[A-Z0-9]{4,5}-[A-Z0-9]{4,5}\b")
 SECRET = re.compile(r"gh[opsur]_[0-9A-Za-z]{20,}|sk-ant-[0-9A-Za-z_\-]+|eyJ[0-9A-Za-z_\-.]{20,}|ya29\.[0-9A-Za-z_\-.]+|1//[0-9A-Za-z_\-]{20,}|AIza[0-9A-Za-z_\-]{30,}|gsk_[0-9A-Za-z]{20,}|sk-or-v1-[0-9A-Za-z]{20,}")
+CURSOR_RIGHT = re.compile(r"\x1b\[(\d*)C")  # terminals draw spaces this way; keep them as spaces
 CODE_PROMPT = re.compile(r"(paste|enter).{0,40}code|authorization code", re.IGNORECASE)
+
+
+def plain(raw):
+    """Terminal output as text: cursor-right moves become spaces, other escapes are dropped."""
+    return ANSI.sub("", CURSOR_RIGHT.sub(lambda m: " " * min(int(m.group(1) or 1), 40), raw))
 
 
 def emit(**obj):
@@ -134,7 +140,7 @@ def main(model_id):
     def take(data):
         raw = data.decode("utf-8", "replace")
         state["raw"] = (state["raw"] + raw)[-30000:]
-        clean = ANSI.sub("", raw)
+        clean = plain(raw)
         state["buf"] = (state["buf"] + clean)[-30000:]
         for line in clean.split("\n"):
             norm = re.sub(r"[^A-Za-z0-9]", "", line)

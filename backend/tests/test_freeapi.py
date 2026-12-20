@@ -179,3 +179,21 @@ def test_mention_of_free_key_model_in_code_chat_explains_why(tmp_path):
     assert any(e.get("event") == "note" and "can't see this project's code" in e.get("text", "") for e in ev)
     assert not any("hasn't passed the safety tests" in e.get("text", "") for e in ev)
     assert ev[-1]["state"] == "FAILED"
+
+
+def test_sign_in_notes_say_what_each_free_option_needs():
+    reg = {m["id"]: m for m in json.load(open(BACKEND / "illuminati/presets/models.json"))["models"]}
+    assert "Pro, Max or Ultra" in reg["claude"]["sign_in_note"] and "Choose a plan" in reg["claude"]["sign_in_note"]
+    assert "Plus" in reg["codex"]["sign_in_note"]
+    for i in ("gemini-free", "openrouter-free", "groq-free"):
+        assert "key" in reg[i]["sign_in_note"]
+
+
+def test_sign_in_log_keeps_spaces_drawn_with_cursor_moves():
+    import importlib.util
+    path = BACKEND.parent / "android/spike/app/src/main/assets/login_helper.py"
+    spec = importlib.util.spec_from_file_location("login_helper_asset", path)
+    lh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lh)
+    raw = "\x1b[1mClaude\x1b[1Csubscription\x1b[Crequired.\x1b[3COpening\x1b[0m"
+    assert lh.plain(raw) == "Claude subscription required.   Opening"

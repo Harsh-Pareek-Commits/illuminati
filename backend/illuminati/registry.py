@@ -62,6 +62,7 @@ class ModelEntry:
     code_ok: bool = False              # set in Settings: this model may see repo code anyway
     free_limits: str = ""              # the provider's published free limits, one line for the Usage screen
     limit_window: str = ""             # name for the provider's request-limit headers, e.g. "Daily limit"
+    sign_in_note: str = ""             # shown above the sign-in steps (e.g. "needs a paid plan")
     enabled: bool = False
     capabilities: Capabilities = field(default_factory=Capabilities)
 

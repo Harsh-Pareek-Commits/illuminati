@@ -191,7 +191,8 @@ final class Models {
         JSONObject e = new JSONObject();
         e.put("id", id);
         e.put("name", name);
-        e.put("account", "Free API key. Kept away from repo code unless you allow it.");
+        e.put("account", "Free API key (no card)");
+        e.put("sign_in_note", "You'll paste a free API key. It's checked, then saved only on this phone.");
         e.put("install", "true");
         e.put("command", new JSONArray(new String[]{"python3", FREEAPI, "ask", "--base", base, "--model", model.trim(), "--key", id}));
         e.put("prompt_via", "stdin");
