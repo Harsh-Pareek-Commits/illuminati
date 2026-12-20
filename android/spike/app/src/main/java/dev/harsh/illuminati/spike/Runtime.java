@@ -175,8 +175,24 @@ final class Runtime {
         for (String f : new String[]{"engine.py", "budget.py", "states.py", "repo.py", "usage.py"})
             copyAsset("council/illuminati/" + f, "opt/illuminati/illuminati/" + f);
         new File(rootfs, "opt/illuminati/with-keyring").setExecutable(true, false);
-        copyAsset(Models.ASSET, "opt/illuminati/models.json");
+        writeRegistry();
         writeProfile();
+    }
+
+    /** The registry the runtime reads: built-in models plus your own from Settings (Models.merged). */
+    void writeRegistry() throws IOException {
+        File out = new File(rootfs, "opt/illuminati/models.json");
+        out.getParentFile().mkdirs();
+        try {
+            byte[] b = Models.merged(ctx).toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            File tmp = new File(out.getPath() + ".tmp");
+            try (OutputStream os = new FileOutputStream(tmp)) { os.write(b); }
+            if (!tmp.renameTo(out)) throw new IOException("couldn't write the model registry");
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {  // a broken user file must not take the built-in models down
+            copyAsset(Models.ASSET, "opt/illuminati/models.json");
+        }
     }
 
     private void copyAsset(String asset, String rel) throws IOException {
