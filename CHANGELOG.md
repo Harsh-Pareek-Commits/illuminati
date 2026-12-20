@@ -3,6 +3,11 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.7.1 — 2026-12-20
+
+- Every model's turn stays visible in the chat (drafts, reviews, revisions), in order, like a group chat,
+  followed by the final answer. "Hide the debate" folds it away. (Before, a finished debate folded itself up.)
+
 ## 0.7.0 — 2026-12-20
 
 - **New look.** Warm dark palette with gold accent; Inter for the interface, Source Serif 4 for answers and

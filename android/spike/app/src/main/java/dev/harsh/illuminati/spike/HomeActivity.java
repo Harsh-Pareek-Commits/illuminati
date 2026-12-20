@@ -84,7 +84,7 @@ public class HomeActivity extends Activity implements Council.Listener {
     private Store store;
     private Council council;
     private final Map<String, Models.Model> models = new HashMap<>();
-    private final Set<String> expandedTurns = new HashSet<>();
+    private final Set<String> collapsedTurns = new HashSet<>();  // debates are shown unless you hide them
     private final List<ObjectAnimator> pulses = new ArrayList<>();
     private LinearLayout msgList;
     private ScrollView msgScroll;
@@ -525,7 +525,7 @@ public class HomeActivity extends Activity implements Council.Listener {
             else debate.add(m);
         }
         String key = chatId + ":" + index;
-        boolean open = expandedTurns.contains(key);
+        boolean open = !collapsedTurns.contains(key);
 
         if (live) {
             LinearLayout tl = column();
@@ -535,14 +535,14 @@ public class HomeActivity extends Activity implements Council.Listener {
             msgList.addView(tl);
             return;
         }
-        if (fin != null) msgList.addView(answerBlock(fin, debate, key, open));
+        // Chronological, like a group chat: every model's turn, then the council's final answer.
         if (open && !debate.isEmpty()) {
             LinearLayout tl = column();
-            tl.setBackground(Theme.rounded(this, SURFACE, HAIR, 18));
-            tl.setPadding(dp(14), dp(16), dp(14), dp(2));
-            for (int i = 0; i < debate.size(); i++) tl.addView(timelineItem(debate.get(i), i == debate.size() - 1));
-            msgList.addView(gap(tl, 12, 0));
+            tl.setPadding(0, dp(18), 0, 0);
+            for (int i = 0; i < debate.size(); i++) tl.addView(timelineItem(debate.get(i), i == debate.size() - 1 && fin == null));
+            msgList.addView(tl);
         }
+        if (fin != null) msgList.addView(answerBlock(fin, debate, key, open));
     }
 
     private View userBubble(String s) {
@@ -600,8 +600,8 @@ public class HomeActivity extends Activity implements Council.Listener {
             }));
         }
         if (!debate.isEmpty()) {
-            actions.addView(smallPill((open ? "Hide the debate" : "See the debate") + "  \u00B7  " + debate.size(),
-                    v -> { if (!expandedTurns.remove(key)) expandedTurns.add(key); renderMessages(false); }));
+            actions.addView(smallPill((open ? "Hide the debate" : "Show the debate") + "  \u00B7  " + debate.size(),
+                    v -> { if (!collapsedTurns.remove(key)) collapsedTurns.add(key); renderMessages(false); }));
         }
         b.addView(actions);
         return b;
