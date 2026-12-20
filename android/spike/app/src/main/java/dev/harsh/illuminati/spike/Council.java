@@ -150,6 +150,8 @@ final class Council {
             if (roles.length() > 0) Store.set(req, "roles", roles);
         } catch (Exception ignored) { }
         Store.set(req, "history", history(st, chatId));
+        Store.set(req, "earlier", earlier(st, chatId));          // index of turns before the recent messages
+        if (proj != null) Store.set(req, "project_memory", projectMemory(st, proj, chatId));
         if (direct != null) {
             Store.set(req, "direct", new org.json.JSONArray(direct));
             if (proj != null && !proj.optString("repoPath").isEmpty())
@@ -309,6 +311,7 @@ final class Council {
                 Store.set(f, "final", ev.isNull("final") ? "" : ev.optString("final"));
                 Store.set(f, "summary", ev.optString("summary"));
                 Store.set(f, "resolved", ev.optBoolean("resolved"));
+                if (!ev.optString("gist").isEmpty()) Store.set(f, "gist", ev.optString("gist"));  // chat memory
                 if (ev.optJSONObject("repo") != null) Store.set(f, "repo", ev.optJSONObject("repo"));
                 JSONObject info = runInfo.remove(chatId);
                 if (info != null) {
@@ -332,7 +335,7 @@ final class Council {
     private static org.json.JSONArray history(Store st, String chatId) {
         org.json.JSONArray out = new org.json.JSONArray();
         List<JSONObject> past = st.messages(chatId);
-        for (int i = Math.max(0, past.size() - 13); i < past.size() - 1; i++) {
+        for (int i = Math.max(0, past.size() - RECENT); i < past.size() - 1; i++) {
             JSONObject m = past.get(i);
             String role = m.optString("role"), who = null, t = "";
             if ("user".equals(role)) { who = "User"; t = m.optString("text"); }
@@ -346,6 +349,60 @@ final class Council {
             Store.set(h, "who", who);
             Store.set(h, "text", t.length() > 1500 ? t.substring(0, 1500) : t);
             out.put(h);
+        }
+        return out;
+    }
+
+    static final int RECENT = 13;  // messages sent in full (history); older turns go as a short index
+
+    /** A short summary of an answer: the engine's gist when it made one, else its first words. */
+    static String gistOf(JSONObject finalMsg) {
+        String g = finalMsg.optString("gist");
+        if (!g.isEmpty()) return g;
+        String t = finalMsg.optString("final").replaceAll("```[\\s\\S]*?```", " ").replaceAll("[#*_`>|]+", "")
+                .replaceAll("\\s+", " ").trim();
+        return t.length() > 280 ? t.substring(0, 280) + "\u2026" : t;
+    }
+
+    /**
+     * The chat's memory: every turn older than the recent messages, as question + the answer's gist. Read by
+     * the architect and @mentioned models on every turn, so a long chat keeps its context for few tokens.
+     */
+    static org.json.JSONArray earlier(Store st, String chatId) {
+        org.json.JSONArray out = new org.json.JSONArray();
+        List<JSONObject> past = st.messages(chatId);
+        int end = Math.max(0, past.size() - RECENT);
+        JSONObject cur = null;
+        for (int i = 0; i < end; i++) {
+            JSONObject m = past.get(i);
+            if ("user".equals(m.optString("role"))) {
+                if (cur != null) out.put(cur);
+                cur = new JSONObject();
+                String q = m.optString("text");
+                Store.set(cur, "q", q.length() > 200 ? q.substring(0, 200) : q);
+            } else if (cur != null && "final".equals(m.optString("role")) && !m.optString("final").isEmpty()) {
+                Store.set(cur, "a", gistOf(m));
+            }
+        }
+        if (cur != null) out.put(cur);
+        return out;
+    }
+
+    /** The project's other chats: title and the gist of each one's latest answer (most recent chats first). */
+    static org.json.JSONArray projectMemory(Store st, JSONObject proj, String chatId) {
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (JSONObject c : st.chats(proj.optString("id"))) {
+            if (out.length() >= 8) break;
+            if (c.optString("id").equals(chatId)) continue;
+            List<JSONObject> ms = st.messages(c.optString("id"));
+            String g = "";
+            for (int i = ms.size() - 1; i >= 0 && g.isEmpty(); i--)
+                if ("final".equals(ms.get(i).optString("role")) && !ms.get(i).optString("final").isEmpty()) g = gistOf(ms.get(i));
+            if (g.isEmpty()) continue;
+            JSONObject e = new JSONObject();
+            Store.set(e, "title", c.optString("title"));
+            Store.set(e, "gist", g);
+            out.put(e);
         }
         return out;
     }

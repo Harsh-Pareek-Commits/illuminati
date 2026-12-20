@@ -342,6 +342,84 @@ def history_text(req, items=6, each=1000, with_context=False):
 BRIEF = ("Be concise: lead with the answer, don't restate the request or quote code back, no filler or "
          "closing summary. Use only the length the request needs.")
 
+# The app shows options as swipeable cards; tables don't fit a phone screen.
+CHOICES = ('When the answer offers options, suggestions or a list of things to choose from, don\'t use a table. '
+           'Write a one-line lead, then a fenced block marked choices holding one JSON list, like:\n'
+           '```choices\n[{"title": "short name", "subtitle": "one line", "points": ["up to 4 short facts"], '
+           '"pick": true}]\n```\n'
+           'Set "pick": true on your recommendation only (at most one). Add "image": an https image URL only if '
+           'you are certain it exists. Put any reasoning in normal text around the block. No table anywhere.')
+
+MEMORY_MAX = 3000          # characters of the chat's index of earlier turns
+PROJECT_MEMORY_MAX = 1500  # characters about the project's other chats
+CHOICES_BLOCK = re.compile(r"```choices\s*\n(.*?)```", re.S)
+
+
+def gist(text, limit=280):
+    """A short, model-free summary of an answer for the chat's memory: its headings and first sentences.
+    A choices block becomes 'Options: a, b, c'. Python only (no model call)."""
+    text = str(text or "")
+
+    def opts(m):
+        try:
+            items = json.loads(m.group(1))
+            names = [str(i.get("title", "")).strip() for i in items if isinstance(i, dict)]
+            return "Options: " + ", ".join(n for n in names if n) + "."
+        except ValueError:
+            return ""
+    text = CHOICES_BLOCK.sub(opts, text)
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    heads, body = [], []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or set(line) <= set("|-: "):
+            continue
+        h = re.match(r"#{1,6}\s+(.*)", line)
+        line = re.sub(r"[*_`>#|]+", "", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)).strip(" -")
+        if h:
+            heads.append(line)
+        elif line:
+            body.append(line)
+    out = " ".join(body)
+    out = re.sub(r"\s+", " ", out).strip()
+    if heads:
+        out = "Covers: " + "; ".join(heads[:6]) + ". " + out
+    if len(out) > limit:
+        cut = out[:limit]
+        out = cut[:cut.rfind(" ")] + "\u2026" if " " in cut else cut
+    return out
+
+
+def memory_text(req):
+    """What this chat and project covered before the recent messages, as a short index (newest kept)."""
+    parts = []
+    rows = []
+    for e in req.get("earlier") or []:
+        q = re.sub(r"\s+", " ", str(e.get("q", ""))).strip()[:200]
+        a = re.sub(r"\s+", " ", str(e.get("a", ""))).strip()[:300]
+        if q or a:
+            rows.append(f"- Asked: {q}" + (f" | Answer: {a}" if a else ""))
+    kept, size = [], 0
+    for r in reversed(rows):
+        if size + len(r) + 1 > MEMORY_MAX:
+            break
+        kept.insert(0, r)
+        size += len(r) + 1
+    if kept:
+        left = len(rows) - len(kept)
+        parts.append("Earlier in this chat (short index, oldest first" + (f"; {left} older topics left out" if left else "")
+                     + "):\n" + "\n".join(kept))
+    other, size = [], 0
+    for c in req.get("project_memory") or []:
+        r = f"- {str(c.get('title', '')).strip()[:80]}: {str(c.get('gist', '')).strip()[:200]}"
+        if size + len(r) + 1 > PROJECT_MEMORY_MAX:
+            break
+        other.append(r)
+        size += len(r) + 1
+    if other:
+        parts.append("Other chats in this project (for context only):\n" + "\n".join(other))
+    return "\n\n".join(parts)
+
 
 def code_for(req, part):
     """Repo material for one prompt. `code` is a dict from read_only_context (or a plain string):
@@ -373,9 +451,12 @@ def answer_diff(old, new):
 
 def p_draft(req):
     parts = ["You are the architect in a council of AI models. Other models will review your answer.",
-             "Write the complete, concrete answer to the request. Use Markdown. No preamble. " + BRIEF]
+             "Write the complete, concrete answer to the request. Use Markdown. No preamble. " + BRIEF, CHOICES]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
+    mem = memory_text(req)
+    if mem:
+        parts.append(mem)
     if req.get("context"):
         parts.append("Earlier result in this chat (for context):\n" + req["context"][-CONTEXT_MAX:])
     if req.get("code"):
@@ -444,7 +525,7 @@ def p_revise(req, draft, said, issues, final=False):
              "1) What you say out loud to the critics: 2 to 5 natural sentences in first person, addressing them "
              "by name, like \"Good catch, Codex, I moved... I'm keeping... because...\". No labels or IDs.\n"
              f"2) A line containing only {ANSWER_MARK}\n"
-             "3) The COMPLETE revised answer in Markdown, with no preamble. " + BRIEF]
+             "3) The COMPLETE revised answer in Markdown, with no preamble. " + BRIEF, CHOICES]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
     if req.get("code"):
@@ -635,9 +716,12 @@ def p_direct(req, me, others, history, said_now, code=None, files=None):
     parts = [f"You are {me}, chatting with the user in a group chat that also has {others}. The user addressed "
              "you directly with an @mention, so this is a normal conversation, not a review: just reply to them "
              "naturally, in first person, as long as the message needs (short for small talk). Use Markdown only "
-             "when it helps."]
+             "when it helps. " + CHOICES]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
+    mem = memory_text(req)
+    if mem:
+        parts.append(mem)
     if code:
         parts.append("This chat belongs to a software project whose git repo is on the user's phone. You can't "
                      "run commands, but you are given its state" + ("" if files else ", docs and file list")
@@ -947,7 +1031,9 @@ def fail_from(e, draft, mid, name):
 
 
 def finish(state, final, summary, resolved=False):
-    emit(event="done", state=state.value, final=final, summary=summary, resolved=resolved)
+    """The last event. "gist" is the answer's short summary, which the app keeps for this chat's memory."""
+    extra = {"gist": gist(final)} if final else {}
+    emit(event="done", state=state.value, final=final, summary=summary, resolved=resolved, **extra)
     return state
 
 

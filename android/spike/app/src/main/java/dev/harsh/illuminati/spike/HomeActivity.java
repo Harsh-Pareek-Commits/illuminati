@@ -986,7 +986,24 @@ public class HomeActivity extends Activity implements Council.Listener {
         msgScroll = new ScrollView(this);
         msgScroll.setVerticalScrollBarEnabled(false);
         msgScroll.addView(msgList);
-        root.addView(msgScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // The messages, with a small round arrow that appears when you scroll up and jumps back to the latest.
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.addView(msgScroll, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ImageView jump = new ImageView(this);
+        jump.setImageDrawable(new Icons(Icons.Kind.DOWN, TEXT, dp(2f)));
+        jump.setBackground(Theme.oval(RAISED));
+        jump.setPadding(dp(9), dp(9), dp(9), dp(9));
+        jump.setElevation(dp(4));
+        jump.setContentDescription("Go to the latest message");
+        jump.setVisibility(View.GONE);
+        jump.setOnClickListener(v -> scrollToLatest(true));
+        android.widget.FrameLayout.LayoutParams jl = new android.widget.FrameLayout.LayoutParams(dp(40), dp(40),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        jl.bottomMargin = dp(10);
+        frame.addView(jump, jl);
+        jumpBtn = jump;
+        msgScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> updateJump());
+        root.addView(frame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         LinearLayout dock = column();
         dock.setPadding(dp(12), dp(4), dp(12), dp(12));
@@ -1030,10 +1047,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         setupMentions(mentionBar);
 
         renderMessages(false);
-        // Open at your last question, so it reads top to bottom: question, conversation, answer.
-        View q = lastUserView;
-        if (council.isRunning(chatId) || q == null) msgScroll.post(() -> msgScroll.fullScroll(View.FOCUS_DOWN));
-        else afterLayout(() -> msgScroll.scrollTo(0, Math.max(0, topIn(q) - dp(8))));
+        scrollToLatest(false);  // a chat always opens at the latest message
         if (focusInput) {
             focusInput = false;
             input.requestFocus();
@@ -1126,6 +1140,30 @@ public class HomeActivity extends Activity implements Council.Listener {
         hideKeyboard();
         council.ask(chatId, t, store.setting("mode", "standard"), direct.isEmpty() ? null : direct);
         renderMessages(true);
+    }
+
+    private ImageView jumpBtn;
+
+    /** To the very end of the chat: the latest message. */
+    private void scrollToLatest(boolean smooth) {
+        ScrollView sv = msgScroll;
+        if (sv == null) return;
+        afterLayout(() -> {
+            int bottom = Math.max(0, msgList.getHeight() - sv.getHeight() + sv.getPaddingBottom());
+            if (smooth) sv.smoothScrollTo(0, bottom); else sv.scrollTo(0, bottom);
+            updateJump();
+        });
+    }
+
+    /** Shows the jump arrow once you are more than about a screen's third above the latest message. */
+    private void updateJump() {
+        ScrollView sv = msgScroll;
+        ImageView j = jumpBtn;
+        if (sv == null || j == null || msgList == null) return;
+        int below = msgList.getHeight() - (sv.getScrollY() + sv.getHeight());
+        boolean show = below > Math.max(dp(160), sv.getHeight() / 3);
+        int want = show ? View.VISIBLE : View.GONE;
+        if (j.getVisibility() != want) j.setVisibility(want);
     }
 
     private void renderMessages(boolean scrollDown) {
@@ -1260,13 +1298,7 @@ public class HomeActivity extends Activity implements Council.Listener {
             s.setLineSpacing(0, 1.2f);
             b.addView(gap(s, 8, 0));
         }
-        if (!answer.isEmpty()) {
-            TextView body = sans("", 16, TEXT, Theme.serif());
-            body.setLineSpacing(dp(2), 1.12f);
-            Md.render(body, answer);
-            body.setTextIsSelectable(true);
-            b.addView(gap(body, 12, 0));
-        }
+        if (!answer.isEmpty()) b.addView(gap(richText(answer, 16, TEXT), 12, 0));
         JSONObject repo = f.optJSONObject("repo");
         if (repo != null) b.addView(gap(codeChangeBlock(f, repo), 14, 0));
         boolean failedRun = answer.isEmpty() && !f.optString("question").isEmpty()
@@ -1752,11 +1784,7 @@ public class HomeActivity extends Activity implements Council.Listener {
             bubble.addView(gap(answerPreview(code ? "Updated plan" : "Revised answer", m.optString("text")), reply.isEmpty() ? 0 : 10, 0));
             if (code) bubble.addView(gap(filesLine(m.optJSONArray("files")), 8, 0));
         } else if ("direct".equals(kind)) {
-            TextView t = sans("", 15.5f, TEXT, Theme.serif());
-            t.setLineSpacing(dp(2), 1.12f);
-            Md.render(t, m.optString("text"));
-            t.setTextIsSelectable(true);
-            bubble.addView(t);
+            bubble.addView(richText(m.optString("text"), 15.5f, TEXT));
             String reply = m.optString("text");
             TextView copy = sans("Copy", 12.5f, GOLD, Theme.sansMedium());
             copy.setPadding(0, dp(8), 0, 0);
@@ -1798,6 +1826,111 @@ public class HomeActivity extends Activity implements Council.Listener {
         return b.toString().trim();
     }
 
+    /**
+     * An answer as the chat shows it: Markdown text, with options as swipeable cards. Cards come from the
+     * models' choices block, or from a Markdown table (a card per row), since tables don't fit the screen.
+     */
+    private View richText(String md, float size, int color) {
+        LinearLayout box = column();
+        int n = 0;
+        for (Rich.Seg seg : Rich.split(md)) {
+            View v;
+            if (seg.kind == Rich.CARDS) {
+                v = cardStrip(seg.cards);
+            } else {
+                TextView t = sans("", size, color, Theme.serif());
+                t.setLineSpacing(dp(2), 1.12f);
+                Md.render(t, seg.text);
+                t.setTextIsSelectable(true);
+                v = t;
+            }
+            box.addView(gap(v, n == 0 ? 0 : 14, 0));
+            n++;
+        }
+        return box;
+    }
+
+    /** Cards side by side, swiped left and right; each settles at a card's edge. */
+    private View cardStrip(List<Rich.Card> cards) {
+        LinearLayout strip = column();
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setClipToPadding(false);
+        LinearLayout row = row();
+        row.setGravity(Gravity.TOP);
+        int w = Math.min(dp(300), Math.round(getResources().getDisplayMetrics().widthPixels * 0.72f));
+        for (int i = 0; i < cards.size(); i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = i == cards.size() - 1 ? 0 : dp(10);
+            row.addView(choiceCard(cards.get(i)), lp);
+        }
+        hs.addView(row);
+        int step = w + dp(10);
+        hs.setOnTouchListener((v, e) -> {
+            if (e.getAction() == android.view.MotionEvent.ACTION_UP || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                hs.postDelayed(() -> hs.smoothScrollTo(Math.round((float) hs.getScrollX() / step) * step, 0), 80);
+            }
+            return false;
+        });
+        strip.addView(hs);
+        if (cards.size() > 1) {
+            TextView hint = sans(cards.size() + " options  \u00B7  swipe to see all", 11.5f, MUTED, Theme.sans());
+            strip.addView(gap(hint, 6, 0));
+        }
+        return strip;
+    }
+
+    private View choiceCard(Rich.Card c) {
+        LinearLayout card = column();
+        card.setBackground(Theme.rounded(this, SURFACE, c.pick ? Theme.GOLD_LINE : LINE, 16));
+        card.setClipToOutline(true);
+        // Pictures load only when you tap: the address comes from model text, so nothing is fetched unasked,
+        // and never in code projects (a picture address could carry code out of the chat).
+        JSONObject proj = chatId == null ? null : store.projectOfChat(chatId);
+        boolean codeProject = proj != null && !proj.optString("repoPath").isEmpty();
+        ImageView img = null;
+        TextView show = null;
+        if (!c.image.isEmpty() && !codeProject) {
+            img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setBackgroundColor(SURFACE2);
+            img.setVisibility(View.GONE);
+            card.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)));
+            String host = android.net.Uri.parse(c.image).getHost();
+            show = sans("Show picture" + (host == null ? "" : " from " + host), 12, GOLD, Theme.sansMedium());
+        }
+        LinearLayout body = column();
+        body.setPadding(dp(14), dp(12), dp(14), dp(14));
+        if (c.pick) body.addView(gap(chip("Recommended", GOLD, GOLD_DIM), 0, 8));
+        TextView title = sans(c.title, 15.5f, TEXT, Theme.sansBold());
+        body.addView(title);
+        if (!c.subtitle.isEmpty()) body.addView(gap(sans(c.subtitle, 13, SOFT, Theme.sans()), 4, 0));
+        for (String p : c.points) {
+            LinearLayout r = row();
+            r.setGravity(Gravity.TOP);
+            r.addView(sans("\u2022", 13, GOLD, Theme.sansBold()));
+            TextView t = sans(p, 13, SOFT, Theme.sans());
+            t.setPadding(dp(8), 0, 0, 0);
+            r.addView(t, weight());
+            body.addView(gap(r, 6, 0));
+        }
+        if (show != null) {
+            ImageView into = img;
+            TextView s2 = show;
+            show.setOnClickListener(v -> { s2.setText("Loading\u2026"); Images.load(c.image, into, () -> s2.setVisibility(View.GONE),
+                    () -> s2.setText("The picture couldn't be loaded")); });
+            body.addView(gap(show, 10, 0));
+        }
+        card.addView(body);
+        card.setOnLongClickListener(v -> {
+            ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(
+                    ClipData.newPlainText("option", c.title + (c.subtitle.isEmpty() ? "" : ": " + c.subtitle)));
+            toast("Copied " + c.title);
+            return true;
+        });
+        return card;
+    }
+
     /** A draft inside a bubble: serif, first lines only, tap to read all. */
     private View answerPreview(String label, String text) {
         LinearLayout box = column();
@@ -1808,7 +1941,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         }
         TextView t = sans("", 14.5f, SOFT, Theme.serif());
         t.setLineSpacing(dp(1), 1.1f);
-        Md.render(t, text);
+        Md.render(t, Rich.toMarkdown(text));  // previews stay text: choices become a short list
         t.setMaxLines(label == null ? 6 : 4);
         t.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(t);

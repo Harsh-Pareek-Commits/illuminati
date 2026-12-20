@@ -3,6 +3,18 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.17.0 — 2026-12-20
+
+- **Chats open at the latest message.** Scroll up and a small round arrow appears; tap it to jump back down.
+- **Chat memory for long chats.** Every finished answer gets a short summary (made by the app, no extra model
+  call). The architect and @mentioned models read an index of all earlier turns (question + summary, newest
+  kept, about 3,000 characters) plus one line per other chat in the project, on top of the last few messages in
+  full. Long chats keep their context without resending everything.
+- **Options as swipeable cards.** Models are asked to give options and suggestions as cards instead of tables.
+  Cards show a title, a line, a few points, a picture when you tap Show picture (never in code projects),
+  and a Recommended mark on the council's pick;
+  swipe left and right. Any table in an answer is shown as cards too (one per row). Long-press a card to copy it.
+
 ## 0.16.0 — 2026-12-20
 
 - **Council roles in Settings.** Pick the **architect** (drafts and revises the answer) and tick the
