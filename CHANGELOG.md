@@ -3,6 +3,12 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.9.2 — 2026-12-20
+
+- Fix: Claude's usage check typed "/status" and Enter in one burst; Claude Code took it as a paste, so
+  "/status/usage" was sent to Claude as a message. Commands are now typed, then Enter is sent separately.
+- Tidier limit names ("Weekly limit", "5-hour limit" instead of "Weekly Limit Remaining · weekly").
+
 ## 0.9.1 — 2026-12-20
 
 - **Plans & limits** on Home: each model's plan (Pro, Plus, Max, AI Pro...) and every limit it reports (5-hour,

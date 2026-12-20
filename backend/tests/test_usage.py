@@ -27,7 +27,7 @@ def test_generic_quota_json():
         {"modelGroup": "Gemini models", "window": "WEEKLY", "remainingPercent": 88}]}
     r = U.parse_quota_json(doc)
     assert r["plan"] == "Google ai pro"
-    assert [(l["name"], l["left"]) for l in r["limits"]] == [("Gemini models · five hour", 64), ("Gemini models · weekly", 88)]
+    assert [(l["name"], l["left"]) for l in r["limits"]] == [("Gemini models · 5-hour", 64), ("Gemini models · weekly", 88)]
     from datetime import datetime, timezone
     assert r["limits"][0]["resets_at"] == int(datetime(2026, 12, 20, 15, tzinfo=timezone.utc).timestamp())
 
@@ -45,3 +45,14 @@ def test_claude_usage_screen():
 def test_nothing_reported_stays_empty():
     assert U.parse_quota_json({"foo": 1}) == {"plan": None, "limits": []}
     assert U.parse_claude_screen("hello")["limits"] == []
+
+
+def test_antigravity_labels_are_tidy():
+    assert U.tidy_label("Weekly Limit Remaining", "weekly") == "Weekly limit"
+    assert U.tidy_label("Five Hour Limit Remaining", "5h") == "5-hour limit"
+    assert U.tidy_label("", "FIVE_HOUR") == "5-hour limit"
+
+
+def test_claude_commands_never_send_text_and_enter_together():
+    for _, keys in U.CLAUDE_STEPS:
+        assert keys in ("\r", "\x1b") or "\r" not in keys

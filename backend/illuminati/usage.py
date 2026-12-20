@@ -141,6 +141,25 @@ def to_epoch(v):
     return None
 
 
+def tidy_label(name, window):
+    """'Weekly Limit Remaining' + 'weekly' -> 'Weekly limit'; 'Five Hour Limit Remaining' + '5h' -> '5-hour limit'."""
+    def norm(t):
+        t = re.sub(r"(?i)\bremaining\b|\bquota\b", "", t.replace("_", " ")).strip(" ·-")
+        t = re.sub(r"(?i)\bfive[ -]?hours?\b|\b5 ?h(ours?)?\b", "5-hour", t)
+        t = re.sub(r"(?i)\b(seven[ -]?days?|7 ?d(ays?)?)\b", "weekly", t)
+        t = re.sub(r"\s{2,}", " ", t).strip()
+        return t[:1].upper() + t[1:].lower() if t else ""
+    n, w = norm(name), norm(window).lower()
+    if n and w and (w in n.lower() or w.split()[0] in n.lower()):
+        w = ""
+    if not n:
+        n, w = w[:1].upper() + w[1:], ""
+    label = " · ".join(x for x in (n, w) if x) or "Limit"
+    if "limit" not in label.lower() and label.lower() in ("5-hour", "weekly", "daily"):
+        label += " limit"
+    return label
+
+
 def parse_quota_json(doc):
     """Generic: any object that carries a percent left/used becomes a limit row, named from nearby keys."""
     out = {"plan": None, "limits": []}
@@ -163,7 +182,7 @@ def parse_quota_json(doc):
                     left = 100 - v[k]
             if left is not None:
                 window = next((str(v[k]) for k in WINDOW_KEYS if isinstance(v.get(k), str) and v.get(k) != name), "")
-                label = " · ".join(x for x in (name, window.replace("_", " ").lower()) if x) or "Limit"
+                label = tidy_label(name, window)
                 reset = next((to_epoch(v[k]) for k in RESET_KEYS if k in v), None)
                 out["limits"].append({"name": label, "left": max(0, min(100, round(left))), "resets_at": reset,
                                       "detail": ""})
@@ -264,6 +283,10 @@ def pty_session(argv, steps, cwd, total=30):
     return buf.decode("utf-8", "replace")
 
 
+CLAUDE_STEPS = [(5, "/status"), (1.2, "\r"), (4, "\x1b"), (1.5, "/usage"), (1.2, "\r"), (5, "\x1b"),
+                (1.5, "/exit"), (1.2, "\r")]
+
+
 def parse_claude_screen(text):
     out = {"plan": None, "limits": [], "lines": []}
     lines = clean_lines(text, limit=200)
@@ -289,8 +312,9 @@ def parse_claude_screen(text):
 
 def read_claude():
     prepare_claude()
-    screen = pty_session(["claude"], [(5, "/status\r"), (4, "\x1b"), (1.5, "/usage\r"), (5, "\x1b"),
-                                      (1, "/exit\r")], CLAUDE_DIR, total=28)
+    # Each command is typed, then Enter is sent separately after a pause: text and Enter written together
+    # look like a paste to Claude Code, the Enter doesn't submit, and the text could reach the model.
+    screen = pty_session(["claude"], CLAUDE_STEPS, CLAUDE_DIR, total=34)
     res = parse_claude_screen(screen)
     if not res["limits"] and not res["lines"]:
         raise RuntimeError("Claude Code didn't show its usage screen")
