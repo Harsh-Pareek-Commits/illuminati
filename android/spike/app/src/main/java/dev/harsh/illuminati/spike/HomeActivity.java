@@ -304,7 +304,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         page.setPadding(dp(20), dp(14), dp(20), dp(28));
         LinearLayout bar = row();
         bar.addView(iconButton("\u2039", v -> go(Screen.PROJECTS)));
-        bar.addView(new View(this), weight());
+        bar.addView(spacer(), spacerParams());
         TextView edit = sans("Edit", 15, MUTED, Theme.sansMedium());
         edit.setPadding(dp(10), dp(8), dp(4), dp(8));
         edit.setOnClickListener(v -> editProject(p));
@@ -425,7 +425,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         modePill.setOnClickListener(v -> pickMode());
         updateModePill();
         tools.addView(modePill);
-        tools.addView(new View(this), weight());
+        tools.addView(spacer(), spacerParams());
         sendBtn = sendCircle();
         sendBtn.setOnClickListener(v -> { if (council.isRunning(chatId)) council.stop(chatId); else send(); });
         tools.addView(sendBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
@@ -1077,6 +1077,13 @@ public class HomeActivity extends Activity implements Council.Listener {
         c.setBackground(Theme.rounded(this, SURFACE, HAIR, radius));
         c.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return c;
+    }
+
+    /** Empty flexible space. Height 0: a bare View with wrap_content would take all the height it is offered. */
+    private View spacer() { return new View(this); }
+
+    private static LinearLayout.LayoutParams spacerParams() {
+        return new LinearLayout.LayoutParams(0, 0, 1);
     }
 
     private static LinearLayout.LayoutParams weight() {

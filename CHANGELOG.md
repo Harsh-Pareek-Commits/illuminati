@@ -3,6 +3,11 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.7.2 — 2026-12-20
+
+- Fix: the chat composer filled the whole screen and hid the conversation. An empty spacer View with
+  wrap_content height takes all the height offered; spacers now have height 0.
+
 ## 0.7.1 — 2026-12-20
 
 - Every model's turn stays visible in the chat (drafts, reviews, revisions), in order, like a group chat,
