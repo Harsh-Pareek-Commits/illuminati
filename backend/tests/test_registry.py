@@ -30,10 +30,10 @@ def make_enabled(reg: Registry, mid: str):
 
 def test_presets_load_and_start_disabled(tmp_path):
     reg = Registry.load(PRESETS)
-    assert set(reg.models) == {"claude", "codex", "antigravity", "github"}
+    assert set(reg.models) == {"claude", "codex", "antigravity", "gemini-free", "openrouter-free", "groq-free", "github"}
     assert reg.enabled_ids() == []          # nothing is trusted before Phase 0 results
     reg.save(tmp_path / "m.json")
-    assert set(Registry.load(tmp_path / "m.json").models) == {"claude", "codex", "antigravity", "github"}
+    assert set(Registry.load(tmp_path / "m.json").models) == {"claude", "codex", "antigravity", "gemini-free", "openrouter-free", "groq-free", "github"}
 
 
 def test_any_new_model_can_be_added_and_starts_disabled():

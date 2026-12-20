@@ -4,6 +4,9 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-20 | Free API keys (no billing on file) count as zero spend; registry `cost: free`. Paid keys (`api_key`) stay refused | Harsh asked for free models; the rule is about spending money, and a free tier with no card can't charge |
+| 2026-12-20 | Free-key models don't see repo code unless allowed per model (`shares_prompts`, `code_ok`) | Free tiers may use prompts to improve products; his repos are private |
+| 2026-12-20 | Free keys go through our own stdlib client (`freeapi.py`), no provider CLI | Text in, text out: no tools to escape, nothing to install, one code path for every OpenAI-compatible API |
 | 2026-12-20 | Who gets the code: draft = summary + docs + files; revisions and first reviews = summary + files; later reviews = none, with a diff of the answer when it's under half its size | Code was resent in full to every critic call (~24k tokens each); later rounds only check earlier points |
 | 2026-12-20 | Engine applies registry `effort_args` "low" to scouting and follow-up reviews | Those calls need little reasoning; Codex reasoning tokens count against its plan |
 | 2026-12-20 | Read-only and @mention code reads capped at 60,000 characters (`READ_FILES_MAX`) | The 300,000 stdin room meant ~75k tokens for one answer in words |

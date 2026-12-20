@@ -223,6 +223,14 @@ public class MainActivity extends Activity {
                 + "signs in and passes the safety tests below; editing how it runs means testing it again.", 13, MUTED, false);
         note.setPadding(0, dp(4), 0, dp(4));
         c.addView(note);
+        TextView free = text("Free: Antigravity works with a free Google account. Gemini API, OpenRouter and Groq each take a "
+                + "free key (no card) and stay away from your repo code unless you allow it. Claude has no free plan "
+                + "that works here, and Codex in the terminal may need a paid ChatGPT plan.", 12, Theme.SOFT, false);
+        free.setPadding(dp(12), dp(10), dp(12), dp(10));
+        free.setBackground(rounded(Theme.SURFACE2, HAIR, 12));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+        flp.setMargins(0, dp(6), 0, dp(2));
+        c.addView(free, flp);
         Council council = Council.get(this);
         JSONObject caps = council.caps();
         java.util.Set<String> built;
@@ -234,6 +242,8 @@ public class MainActivity extends Activity {
             String status = passed ? "Passed the safety tests" : t != null && t.has("note") ? "Changed: run the safety tests again"
                     : t != null ? "Didn't pass the safety tests yet" : "Needs sign-in and safety tests";
             if (m.user) status += built.contains(m.id) ? "  \u00B7  edited by you" : "  \u00B7  added by you";
+            if (m.raw != null && m.raw.optBoolean("shares_prompts"))
+                status += m.raw.optBoolean("code_ok") ? "  \u00B7  free key, sees code" : "  \u00B7  free key, no code";
 
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
@@ -268,6 +278,7 @@ public class MainActivity extends Activity {
         hint.setPadding(0, dp(10), 0, 0);
         c.addView(hint);
         c.addView(button("Add a model", true, v -> editModel(null)));
+        c.addView(button("Add a free-key model", false, v -> addFreeKeyModel()));
         TextView restore = text("Restore the built-in models", 13, MUTED, false);
         restore.setGravity(Gravity.END);
         restore.setPadding(0, dp(12), 0, dp(2));
@@ -287,10 +298,15 @@ public class MainActivity extends Activity {
     }
 
     private void modelActions(Models.Model m) {
+        boolean freeKey = m.raw != null && m.raw.optBoolean("shares_prompts");
+        boolean codeOk = freeKey && m.raw.optBoolean("code_ok");
+        String[] items = freeKey ? new String[]{"Edit", "Remove", codeOk ? "Keep it away from repo code" : "Let it see repo code"}
+                : new String[]{"Edit", "Remove"};
         new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
                 .setTitle(m.name)
-                .setItems(new String[]{"Edit", "Remove"}, (d, i) -> {
+                .setItems(items, (d, i) -> {
                     if (i == 0) { editModel(m); return; }
+                    if (i == 2) { setCodeAccess(m, !codeOk); return; }
                     new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
                             .setTitle("Remove " + m.name + "?")
                             .setMessage("It leaves the council and Settings. Its install and sign-in stay on the phone. "
@@ -302,6 +318,77 @@ public class MainActivity extends Activity {
                                 recreate();
                             }).setNegativeButton("Cancel", null).show();
                 }).show();
+    }
+
+    /** Free tiers may keep prompts, so a free-key model sees repo code only after you say yes here. */
+    private void setCodeAccess(Models.Model m, boolean allow) {
+        Runnable save = () -> {
+            try {
+                JSONObject e = new JSONObject(m.raw.toString());
+                e.remove("user");
+                e.remove("council");
+                if (allow) e.put("code_ok", true); else e.remove("code_ok");
+                Models.put(this, e);  // not a run field: the safety results still hold
+            } catch (Exception ex) { toast("Couldn't save: " + ex.getMessage()); return; }
+            Council.get(this).registryChanged();
+            toast(allow ? m.name + " can now see repo code" : m.name + " stays away from repo code");
+            recreate();
+        };
+        if (!allow) { save.run(); return; }
+        new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                .setTitle("Let " + m.name + " see repo code?")
+                .setMessage("Its free tier may keep what it's sent and use it to improve the provider's products. "
+                        + "Your project's code would go to " + m.name + " in code chats.")
+                .setPositiveButton("Allow", (d, w) -> save.run())
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    /** Any OpenAI-compatible API with a free tier: name, address, model id, where to get a key. */
+    private void addFreeKeyModel() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(8), dp(22), dp(8));
+        TextView why = text("For a provider with a free API tier and no card on file. Its key is saved on this phone and "
+                + "never shown. It only gets text and gives text back.", 12, MUTED, false);
+        box.addView(why);
+        EditText name = formField(box, "Name", "e.g. Cerebras (free key)", "", false);
+        EditText base = formField(box, "API address (OpenAI-compatible)", "https://api.example.com/v1", "https://", false);
+        EditText model = formField(box, "Model id", "e.g. llama-4-scout", "", false);
+        EditText page = formField(box, "Where to get a key (shown at sign-in)", "https://...", "", false);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                .setTitle("Add a free-key model")
+                .setView(sv)
+                .setPositiveButton("Save", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlg.setOnShowListener(x -> dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String n = name.getText().toString().trim();
+            String slug = n.toLowerCase(java.util.Locale.ROOT).replaceAll("\\(.*?\\)", "")
+                    .replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+            if (slug.length() > 19) slug = slug.substring(0, 19).replaceAll("-$", "");
+            String id = slug.isEmpty() ? "" : slug + "-free";
+            try {
+                java.util.Set<String> taken = new java.util.HashSet<>();
+                for (Models.Model m : models) taken.add(m.id);
+                if (taken.contains(id)) { toast("A model with that name is already there."); return; }
+                Models.put(this, Models.freeKeyEntry(id, n, base.getText().toString(), model.getText().toString(),
+                        page.getText().toString()));
+            } catch (IllegalArgumentException bad) {
+                toast(bad.getMessage());
+                return;
+            } catch (Exception bad) {
+                toast("Couldn't save: " + bad.getMessage());
+                return;
+            }
+            Council.get(this).forgetTests(id);
+            Council.get(this).registryChanged();
+            dlg.dismiss();
+            toast("Added. Sign in with your free key, then run the safety tests to bring it into the council.");
+            recreate();
+        }));
+        dlg.show();
     }
 
     /** The add / edit form. Simple fields cover most CLIs; "Full entry (JSON)" takes any registry field. */

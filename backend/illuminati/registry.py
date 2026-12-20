@@ -57,6 +57,11 @@ class ModelEntry:
     effort_args: dict[str, list[str]] = field(default_factory=dict)  # "low"/"medium"/"high" -> extra args
     auth_error_patterns: list[str] = field(default_factory=list)
     quota_error_patterns: list[str] = field(default_factory=list)
+    # Free-key models (freeapi.py): the provider's free tier may keep prompts, so repo code stays away by default
+    shares_prompts: bool = False       # True: left out of code chats unless code_ok
+    code_ok: bool = False              # set in Settings: this model may see repo code anyway
+    free_limits: str = ""              # the provider's published free limits, one line for the Usage screen
+    limit_window: str = ""             # name for the provider's request-limit headers, e.g. "Daily limit"
     enabled: bool = False
     capabilities: Capabilities = field(default_factory=Capabilities)
 

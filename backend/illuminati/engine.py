@@ -460,14 +460,35 @@ def p_revise(req, draft, said, issues, final=False):
 
 REG = {}
 ENABLED = []
+KEPT_OUT = []  # tested models left out of this run because their free tier may keep prompts (code chats only)
+
+
+def keep_code_private(req, reg, enabled):
+    """A repo's code never goes to a model whose free tier may use prompts to improve its products
+    ("shares_prompts": true), unless you allowed it for that model ("code_ok": true in Settings)."""
+    if not req.get("repo"):
+        return enabled, []
+    out = [m for m in enabled if reg[m].get("shares_prompts") and not reg[m].get("code_ok")]
+    return [m for m in enabled if m not in out], out
 
 
 def run(req):
     reg, enabled = load_models()
+    enabled, kept_out = keep_code_private(req, reg, enabled)
     REG.clear()
     REG.update(reg)
     ENABLED[:] = enabled
+    KEPT_OUT[:] = kept_out
+    if kept_out and req.get("direct") is None:
+        emit(event="note", text=", ".join(reg[m]["name"] for m in kept_out) + " stayed out: its free tier may use "
+             "what it's sent to improve the provider's products, so it doesn't see your code.")
     arch, critics = pick_roles(req, enabled)
+    if not arch and kept_out:
+        if req.get("direct") is not None:
+            return finish(RunState.FAILED, None, "Only free-key models are ready, and they don't see this project's "
+                          "code. You can allow one to see code in Settings.")
+        return finish(RunState.FAILED, None, "The only ready models are free-key ones, and they don't see code. "
+                      "Sign in to another model, or allow one to see code in Settings.")
     if not arch:
         return finish(RunState.FAILED, None, "No model has passed the safety tests yet. Open Settings.")
     mode = Mode(req.get("mode", "standard"))
@@ -613,8 +634,12 @@ def p_direct(req, me, others, history, said_now, code=None, files=None):
 def run_direct(req, reg, enabled, call, name):
     """Only the mentioned models reply, in the order mentioned; later ones see earlier replies."""
     wanted = [m for m in req.get("direct") or [] if m in reg]
-    blocked = [m for m in wanted if m not in enabled]
+    private = [m for m in wanted if m in KEPT_OUT]
+    blocked = [m for m in wanted if m not in enabled and m not in KEPT_OUT]
     ids = [m for m in wanted if m in enabled]  # fail closed: only safety-tested models
+    if private:
+        emit(event="note", text=", ".join(reg[m]["name"] for m in private) + " can't see this project's code: its "
+             "free tier may use what it's sent to improve the provider's products. You can allow it in Settings.")
     if blocked:
         emit(event="note", text=", ".join(reg[m]["name"] for m in blocked) + " hasn't passed the safety tests, "
              "so it can't reply.")

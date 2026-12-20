@@ -176,6 +176,36 @@ final class Models {
         return null;
     }
 
+    static final String FREEAPI = "/opt/illuminati/illuminati/freeapi.py";
+
+    /**
+     * A free-key model (any OpenAI-compatible chat API with a free tier): runs through the app's own small
+     * text-only client, its key saved on the phone by the sign-in step. Kept away from repo code by default,
+     * because free tiers may keep prompts.
+     */
+    static JSONObject freeKeyEntry(String id, String name, String base, String model, String page) throws Exception {
+        base = base.trim().replaceAll("/+$", "");
+        if (!base.matches("https://[A-Za-z0-9.-]+(:\\d+)?(/\\S*)?")) throw new IllegalArgumentException("The address must start with https://");
+        if (model.trim().isEmpty() || model.trim().matches(".*\\s.*")) throw new IllegalArgumentException("Add the model id, with no spaces.");
+        String keyFile = "~/.config/illuminati/keys/" + id;
+        JSONObject e = new JSONObject();
+        e.put("id", id);
+        e.put("name", name);
+        e.put("account", "Free API key. Kept away from repo code unless you allow it.");
+        e.put("install", "true");
+        e.put("command", new JSONArray(new String[]{"python3", FREEAPI, "ask", "--base", base, "--model", model.trim(), "--key", id}));
+        e.put("prompt_via", "stdin");
+        e.put("version_command", new JSONArray(new String[]{"python3", "-c", "import ssl, urllib.request"}));
+        e.put("login_command", new JSONArray(new String[]{"python3", FREEAPI, "key", "--base", base, "--key", id, "--page", page.trim()}));
+        e.put("login_check", new JSONArray(new String[]{"sh", "-c", "test -s " + keyFile}));
+        e.put("logout", "rm -f " + keyFile + " ~/.illuminati/freeapi/" + id + ".json");
+        e.put("cost", "free");
+        e.put("shares_prompts", true);
+        e.put("auth_error_patterns", new JSONArray(new String[]{"unauthorized", "not signed in", "invalid api key"}));
+        e.put("quota_error_patterns", new JSONArray(new String[]{"rate limit", "quota", "resource_exhausted", "too many requests"}));
+        return e;
+    }
+
     /** Splits a typed command into words, keeping 'single' and "double" quoted parts together. */
     static JSONArray words(String line) {
         JSONArray out = new JSONArray();

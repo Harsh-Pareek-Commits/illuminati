@@ -55,7 +55,7 @@
     {
       "id": "codex",
       "name": "Codex CLI",
-      "account": "ChatGPT account",
+      "account": "ChatGPT account (Plus or higher; a free account may not include Codex in the terminal)",
       "version": "0.179.0",
       "install": "npm install -g --no-fund --no-audit @openai/codex@0.179.0 && mkdir -p ~/.codex && (grep -q check_for_update_on_startup ~/.codex/config.toml 2>/dev/null || echo 'check_for_update_on_startup = false' >> ~/.codex/config.toml)",
       "command": [
@@ -115,7 +115,7 @@
     {
       "id": "antigravity",
       "name": "Antigravity (Gemini)",
-      "account": "Google account (Gemini / AI Pro)",
+      "account": "Google account (free or AI Pro)",
       "version": "",
       "install": "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl ca-certificates tar gzip dbus gnome-keyring >/dev/null && curl -fsSL https://antigravity.google/cli/install.sh | bash",
       "install_note": "Google replaced Gemini CLI's Google sign-in with Antigravity CLI on 2026-06-18. Not on npm; the official script installs the latest build to ~/.local/bin/agy. Its sign-in lives in a keyring, started per call by /opt/illuminati/with-keyring. No documented way to stop self-updates or switch tools off: the safety tests record the tested version and must pass.",
@@ -168,6 +168,194 @@
         "google"
       ],
       "prompt_via": "arg"
+    },
+    {
+      "id": "gemini-free",
+      "name": "Gemini API (free key)",
+      "account": "Free API key (no card). Google may use free-tier prompts to improve its products, so it doesn't see repo code unless you allow it.",
+      "version": "",
+      "install": "true",
+      "install_note": "Runs through Illuminati's own small client (freeapi.py): text in, text out, no tools. The key is saved on the phone (0600) and never shown.",
+      "command": [
+        "python3",
+        "/opt/illuminati/illuminati/freeapi.py",
+        "ask",
+        "--base",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "--model",
+        "gemini-3.5-flash",
+        "--key",
+        "gemini-free"
+      ],
+      "prompt_via": "stdin",
+      "version_command": [
+        "python3",
+        "-c",
+        "import ssl, urllib.request"
+      ],
+      "login_command": [
+        "python3",
+        "/opt/illuminati/illuminati/freeapi.py",
+        "key",
+        "--base",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "--key",
+        "gemini-free",
+        "--page",
+        "https://aistudio.google.com/apikey"
+      ],
+      "login_check": [
+        "sh",
+        "-c",
+        "test -s ~/.config/illuminati/keys/gemini-free"
+      ],
+      "logout": "rm -f ~/.config/illuminati/keys/gemini-free ~/.illuminati/freeapi/gemini-free.json",
+      "cost": "free",
+      "shares_prompts": true,
+      "free_limits": "Google sets free-tier limits per project; AI Studio shows yours.",
+      "focus": "plain-language clarity, gaps, alternatives",
+      "color": "#8AB4F8",
+      "mentions": [
+        "geminikey",
+        "geminiapi"
+      ],
+      "auth_error_patterns": [
+        "unauthorized",
+        "not signed in",
+        "api key not valid",
+        "invalid api key"
+      ],
+      "quota_error_patterns": [
+        "rate limit",
+        "quota",
+        "resource_exhausted",
+        "too many requests"
+      ]
+    },
+    {
+      "id": "openrouter-free",
+      "name": "OpenRouter (free models)",
+      "account": "Free API key (no card). Free models are run by various providers, some of which may keep prompts, so it doesn't see repo code unless you allow it.",
+      "version": "",
+      "install": "true",
+      "install_note": "Runs through Illuminati's own small client (freeapi.py): text in, text out, no tools. The key is saved on the phone (0600) and never shown.",
+      "command": [
+        "python3",
+        "/opt/illuminati/illuminati/freeapi.py",
+        "ask",
+        "--base",
+        "https://openrouter.ai/api/v1",
+        "--model",
+        "openrouter/free",
+        "--key",
+        "openrouter-free"
+      ],
+      "prompt_via": "stdin",
+      "version_command": [
+        "python3",
+        "-c",
+        "import ssl, urllib.request"
+      ],
+      "login_command": [
+        "python3",
+        "/opt/illuminati/illuminati/freeapi.py",
+        "key",
+        "--base",
+        "https://openrouter.ai/api/v1",
+        "--key",
+        "openrouter-free",
+        "--page",
+        "https://openrouter.ai/settings/keys"
+      ],
+      "login_check": [
+        "sh",
+        "-c",
+        "test -s ~/.config/illuminati/keys/openrouter-free"
+      ],
+      "logout": "rm -f ~/.config/illuminati/keys/openrouter-free ~/.illuminati/freeapi/openrouter-free.json",
+      "cost": "free",
+      "shares_prompts": true,
+      "free_limits": "Free models: 20 requests a minute, 50 a day (OpenRouter's limits page).",
+      "focus": "second opinions, counter-arguments",
+      "color": "#B48EFF",
+      "mentions": [
+        "openrouter"
+      ],
+      "auth_error_patterns": [
+        "unauthorized",
+        "not signed in",
+        "api key not valid",
+        "invalid api key"
+      ],
+      "quota_error_patterns": [
+        "rate limit",
+        "quota",
+        "resource_exhausted",
+        "too many requests"
+      ]
+    },
+    {
+      "id": "groq-free",
+      "name": "Groq (free key)",
+      "account": "Free API key (no card). Kept away from repo code unless you allow it, to keep code private.",
+      "version": "",
+      "install": "true",
+      "install_note": "Runs through Illuminati's own small client (freeapi.py): text in, text out, no tools. The key is saved on the phone (0600) and never shown.",
+      "command": [
+        "python3",
+        "/opt/illuminati/illuminati/freeapi.py",
+        "ask",
+        "--base",
+        "https://api.groq.com/openai/v1",
+        "--model",
+        "openai/gpt-oss-120b",
+        "--key",
+        "groq-free"
+      ],
+      "prompt_via": "stdin",
+      "version_command": [
+        "python3",
+        "-c",
+        "import ssl, urllib.request"
+      ],
+      "login_command": [
+        "python3",
+        "/opt/illuminati/illuminati/freeapi.py",
+        "key",
+        "--base",
+        "https://api.groq.com/openai/v1",
+        "--key",
+        "groq-free",
+        "--page",
+        "https://console.groq.com/keys"
+      ],
+      "login_check": [
+        "sh",
+        "-c",
+        "test -s ~/.config/illuminati/keys/groq-free"
+      ],
+      "logout": "rm -f ~/.config/illuminati/keys/groq-free ~/.illuminati/freeapi/groq-free.json",
+      "cost": "free",
+      "shares_prompts": true,
+      "free_limits": "Free plan: about 100 requests a day for this model (Groq's rate-limits page).",
+      "focus": "fast checks, edge cases",
+      "color": "#F55036",
+      "mentions": [
+        "groq"
+      ],
+      "auth_error_patterns": [
+        "unauthorized",
+        "not signed in",
+        "api key not valid",
+        "invalid api key"
+      ],
+      "quota_error_patterns": [
+        "rate limit",
+        "quota",
+        "resource_exhausted",
+        "too many requests"
+      ],
+      "limit_window": "Daily limit"
     },
     {
       "id": "github",

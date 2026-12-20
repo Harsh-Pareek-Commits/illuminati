@@ -474,6 +474,8 @@ public class HomeActivity extends Activity implements Council.Listener {
             }
             if (shown > 0) {
                 c.setPadding(dp(18), dp(16), dp(18), dp(18));
+            } else if (p.optJSONArray("notes") != null && p.optJSONArray("notes").length() > 0) {
+                // free-key models: the notes below say what's known; no raw text box
             } else if (lines != null && lines.length() > 0) {
                 StringBuilder b = new StringBuilder();
                 for (int i = 0; i < lines.length(); i++) b.append(i == 0 ? "" : "\n").append(lines.optString(i));
@@ -488,6 +490,9 @@ public class HomeActivity extends Activity implements Council.Listener {
                         : "No limits reported by " + nice(id);
                 c.addView(gap(sans(msg, 12.5f, MUTED, Theme.sans()), 12, 0));
             }
+            JSONArray notes = p.optJSONArray("notes");
+            for (int i = 0; notes != null && i < notes.length(); i++)
+                c.addView(gap(sans(notes.optString(i), 12.5f, MUTED, Theme.sans()), i == 0 ? 14 : 4, 0));
             box.addView(gap(c, n == 0 ? 0 : 10, 0));
         }
         if (!busy && (at == 0 || System.currentTimeMillis() - at > 10 * 60_000)) {

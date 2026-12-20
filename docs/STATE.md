@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-20, v0.14.1: usage as rows with bars and local reset times. v0.14.0: add/edit/remove any model in Settings (safety-tested per entry). v0.13.0: Harsh's woven logo, side menu (projects/chats by last use), Home brief + New chat + usage rings.
+**Last update:** 2026-12-20, v0.15.0: free-key models (Gemini API, OpenRouter, Groq) via `freeapi.py`, kept out of code chats by default. v0.14.1: usage as rows with bars and local reset times. v0.14.0: add/edit/remove any model in Settings (safety-tested per entry). v0.13.0: Harsh's woven logo, side menu (projects/chats by last use), Home brief + New chat + usage rings.
 
 ## Done
 
@@ -63,3 +63,4 @@ Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle
 - v0.12.0: new logo + adaptive icon, new home (ideas, Continue, project grid, council cards). Icon preview rendered from the same geometry; the screens are still unseen on the phone.
 - v0.13.0: woven logo from Harsh's reference, side menu, Home brief/New chat/usage rings. Unseen on the phone.
 - v0.14.0: plug-and-play models (user registry merged over built-in, fingerprinted safety results, council switch). Not yet tried on the phone with a real new CLI.
+- v0.15.0: free-key models. Free tiers checked 2026-12-20: Claude free has no Claude Code access (no free route); Codex CLI officially listed for Plus and up only (Free = desktop app); Antigravity takes free Google accounts; Gemini API, OpenRouter (`openrouter/free`, 50/day) and Groq (gpt-oss-120b ~100/day) give free keys. Unverified on the phone: key sign-in through the helper, safety tests against each provider, real limit headers.
