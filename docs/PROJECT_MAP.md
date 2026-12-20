@@ -64,6 +64,8 @@ Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move
 - `android/.../Council.java` — app-wide runner; one engine process per chat; saves events as messages.
 - `android/.../MainActivity.java` — now "Settings": setup, sign-in, safety tests, diagnostics.
 - `android/.../Theme.java` — two palettes (Black default, Warm) chosen in Settings → Appearance (`theme` setting), fonts (assets/fonts: Inter, Source Serif 4), avatars, `icon()`; used by every screen.
+- `android/.../Logo.java` — the Illuminati mark drawn in code (same geometry as `res/drawable/ic_launcher_foreground.xml`), bare or on its tile.
+- `res/drawable/ic_launcher_{foreground,background,monochrome}.xml` — adaptive launcher icon layers (gold gradients via `aapt:attr`).
 - `android/.../Icons.java` — line icons drawn in code on a 24-unit grid (back, settings, send, stop, sync, code, branch, copy, share…).
 - `android/.../Md.java` — Markwon setup (theme, tables, serif bold/italic). `Theme.FontSpan` is shared.
 - `backend/illuminati/repo.py` — repo mode: docs/tree/file bundle for prompts, edit-block parse + safe all-or-nothing apply, branch + diff, CLI (clone/sync/push/pr) used by the app. `sync` = fetch + fast-forward that never moves local work (tests: `tests/test_repo_sync.py`).

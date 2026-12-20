@@ -3,6 +3,14 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.12.0 — 2026-12-20
+
+- **New logo and app icon.** Three gold strokes (the three models) form an open triangle around one eye (one
+  answer), with a warm glow on near-black. Same mark inside the app (Logo.java). Themed-icon layer for Android 13+.
+- **New home screen.** A gold-lit header, a large ask box with the council's avatars, one-tap idea chips that open
+  a chat with the text ready, a Continue list of your latest chats from any project, projects as a two-column grid
+  of cards (repo badge and name on code projects), council members as swipeable cards, then plans and limits.
+
 ## 0.11.1 — 2026-12-20
 
 - **The council uses far fewer tokens, mostly on Codex and Gemini.** Measured with recorded runs on a code

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon version (Android 13+ tints it): the same mark in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M51.42,34.81 L35.49,62.46 M38.09,66.95 L69.91,66.95 M72.51,62.46 L56.58,34.81"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="3.1" android:strokeLineCap="round" android:fillColor="#00000000" />
+    <path android:pathData="M45.49,55.48 Q54,48.08 62.51,55.48 Q54,62.88 45.49,55.48 Z"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="1.63" android:strokeLineJoin="round" android:fillColor="#00000000" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50.6,55.48 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+</vector>
