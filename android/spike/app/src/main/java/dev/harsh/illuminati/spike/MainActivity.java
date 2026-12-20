@@ -82,6 +82,8 @@ public class MainActivity extends Activity {
 
     // Sign-in session (one at a time)
     private volatile Process signProc;
+    private ScrollView pageScroll;
+    private TextView signNote;  // what to know before signing in (registry "sign_in_note"), e.g. a paid plan is needed
     private volatile OutputStream signInput;
     private LinearLayout signPanel;
     private TextView signStatus, signCode, signTail;
@@ -196,6 +198,7 @@ public class MainActivity extends Activity {
         page.addView(tools);
 
         ScrollView scroll = new ScrollView(this);
+        pageScroll = scroll;
         scroll.setBackgroundColor(BG);
         scroll.addView(page);
         setContentView(scroll);
@@ -785,6 +788,10 @@ public class MainActivity extends Activity {
 
         signStatus = text("", 15, TEXT, false);
         signPanel.addView(signStatus);
+        signNote = text("", 13, Theme.ORANGE, false);
+        signNote.setPadding(0, dp(8), 0, 0);
+        signNote.setVisibility(View.GONE);
+        signPanel.addView(signNote);
         openLink = button("Open sign-in page", true, v -> openSignUrl());
         openLink.setVisibility(View.GONE);
         signPanel.addView(openLink);
@@ -814,11 +821,11 @@ public class MainActivity extends Activity {
         submitCode.setVisibility(View.GONE);
         signPanel.addView(submitCode);
         signPanel.addView(button("Press Enter", false, v -> submitSignCode(true)));
+        signPanel.addView(button("Cancel sign-in", false, v -> cancelSignIn()));
         signTail = text("", 10, MUTED, false);
         signTail.setTypeface(Typeface.MONOSPACE);
         signTail.setPadding(0, dp(10), 0, 0);
         signPanel.addView(signTail);
-        signPanel.addView(button("Cancel", false, v -> cancelSignIn()));
         c.addView(signPanel);
         return c;
     }
@@ -908,9 +915,30 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** True for models whose sign-in is pasting a free API key (freeapi.py), not an account login. */
+    private static boolean isFreeKey(Models.Model m) {
+        return m.raw != null && m.raw.optJSONArray("login_command") != null
+                && m.raw.optJSONArray("login_command").toString().contains("freeapi.py");
+    }
+
+    /**
+     * Starts a sign-in. One runs at a time: tapping another model's button stops the one in progress
+     * (nothing is lost; it can be started again) instead of refusing with a toast.
+     */
     private void startSignIn(Models.Model m) {
         if (!runtime.isExtracted()) { toast("Set up the runtime first."); return; }
-        if (signProc != null) { toast("Finish or cancel the current sign-in first."); return; }
+        Process old = signProc;
+        if (old != null) {
+            old.destroy();
+            new Thread(() -> {
+                for (int i = 0; i < 50 && signProc != null; i++) {
+                    try { Thread.sleep(100); } catch (InterruptedException e) { return; }
+                }
+                if (signProc != null) { toast("The earlier sign-in is still stopping. Try again in a moment."); return; }
+                ui.post(() -> startSignIn(m));
+            }).start();
+            return;
+        }
         signUrl = "";
         ui.post(() -> {
             signPanel.setVisibility(View.VISIBLE);
@@ -922,7 +950,12 @@ public class MainActivity extends Activity {
             codeInput.setVisibility(View.VISIBLE);
             submitCode.setVisibility(View.VISIBLE);
             codeInput.setText("");
+            codeInput.setHint(isFreeKey(m) ? "Paste your key" : "Paste a code, or type an answer");
             signTail.setText("");
+            String note = m.raw == null ? "" : m.raw.optString("sign_in_note", "");
+            signNote.setText(note);
+            signNote.setVisibility(note.isEmpty() ? View.GONE : View.VISIBLE);
+            scrollToSignPanel();
         });
         signFinished = false;
         synchronized (signRaw) { signRaw.clear(); }
@@ -968,7 +1001,8 @@ public class MainActivity extends Activity {
         switch (ev.optString("event")) {
             case "url":
                 signUrl = ev.optString("url");
-                setSign("Tap below and sign in with your " + m.account + ". If the page shows a code, paste it here; "
+                setSign(isFreeKey(m) ? "Tap below to open the key page, create a free key, copy it and paste it here."
+                        : "Tap below and sign in with your " + m.account + ". If the page shows a code, paste it here; "
                         + "otherwise this screen finishes on its own.", TEXT);
                 ui.post(() -> openLink.setVisibility(View.VISIBLE));
                 break;
@@ -982,7 +1016,8 @@ public class MainActivity extends Activity {
                 setSign("Open the page, enter this code, and approve. This screen updates on its own.", TEXT);
                 break;
             case "needs_code":
-                setSign("After approving, the page shows a code. Copy it and paste it here.", TEXT);
+                setSign(isFreeKey(m) ? "Paste the key here and tap Send. It's checked, then saved only on this phone."
+                        : "After approving, the page shows a code. Copy it and paste it here.", TEXT);
                 ui.post(() -> { codeInput.setVisibility(View.VISIBLE); submitCode.setVisibility(View.VISIBLE); });
                 break;
             case "tail":
@@ -1037,6 +1072,18 @@ public class MainActivity extends Activity {
             }
         }).start();
         ui.post(() -> codeInput.setText(""));
+    }
+
+    /** The panel sits at the end of the Sign in card; bring it into view so the steps are where you look. */
+    private void scrollToSignPanel() {
+        ScrollView sv = pageScroll;
+        if (sv == null) return;
+        signPanel.post(() -> {
+            android.graphics.Rect r = new android.graphics.Rect();
+            signPanel.getDrawingRect(r);
+            try { sv.offsetDescendantRectToMyCoords(signPanel, r); } catch (IllegalArgumentException e) { return; }
+            sv.smoothScrollTo(0, Math.max(0, r.top - dp(24)));
+        });
     }
 
     private void cancelSignIn() {

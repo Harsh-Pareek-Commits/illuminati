@@ -3,7 +3,7 @@
     {
       "id": "claude",
       "name": "Claude Code",
-      "account": "Claude subscription",
+      "account": "Claude Pro, Max or Ultra account",
       "version": "2.1.353",
       "install": "rm -f ~/.local/bin/claude; npm uninstall -g @anthropic-ai/claude-code >/dev/null 2>&1; d=$(mktemp -d) && cd \"$d\" && npm pack -q --silent @anthropic-ai/claude-code-linux-arm64@2.1.353 >/dev/null && tar xzf ./*.tgz package/claude && install -m 755 package/claude /usr/local/bin/claude && cd / && rm -rf \"$d\"",
       "command": [
@@ -50,7 +50,8 @@
         "claude",
         "anthropic"
       ],
-      "prompt_via": "stdin"
+      "prompt_via": "stdin",
+      "sign_in_note": "Claude Code needs a Claude Pro, Max or Ultra plan. A free Claude account stops at \"Choose a plan to use Claude Code\". For free models, use Gemini API, OpenRouter or Groq below."
     },
     {
       "id": "codex",
@@ -110,7 +111,8 @@
         "chatgpt",
         "openai"
       ],
-      "prompt_via": "stdin"
+      "prompt_via": "stdin",
+      "sign_in_note": "OpenAI lists Codex in the terminal for ChatGPT Plus and up. A free ChatGPT account may stop at sign-in or soon after."
     },
     {
       "id": "antigravity",
@@ -172,7 +174,7 @@
     {
       "id": "gemini-free",
       "name": "Gemini API (free key)",
-      "account": "Free API key (no card). Google may use free-tier prompts to improve its products, so it doesn't see repo code unless you allow it.",
+      "account": "Free API key (no card)",
       "version": "",
       "install": "true",
       "install_note": "Runs through Illuminati's own small client (freeapi.py): text in, text out, no tools. The key is saved on the phone (0600) and never shown.",
@@ -230,12 +232,13 @@
         "quota",
         "resource_exhausted",
         "too many requests"
-      ]
+      ],
+      "sign_in_note": "You'll paste a free API key. It's checked, then saved only on this phone."
     },
     {
       "id": "openrouter-free",
       "name": "OpenRouter (free models)",
-      "account": "Free API key (no card). Free models are run by various providers, some of which may keep prompts, so it doesn't see repo code unless you allow it.",
+      "account": "Free API key (no card)",
       "version": "",
       "install": "true",
       "install_note": "Runs through Illuminati's own small client (freeapi.py): text in, text out, no tools. The key is saved on the phone (0600) and never shown.",
@@ -292,12 +295,13 @@
         "quota",
         "resource_exhausted",
         "too many requests"
-      ]
+      ],
+      "sign_in_note": "You'll paste a free API key. It's checked, then saved only on this phone."
     },
     {
       "id": "groq-free",
       "name": "Groq (free key)",
-      "account": "Free API key (no card). Kept away from repo code unless you allow it, to keep code private.",
+      "account": "Free API key (no card)",
       "version": "",
       "install": "true",
       "install_note": "Runs through Illuminati's own small client (freeapi.py): text in, text out, no tools. The key is saved on the phone (0600) and never shown.",
@@ -355,7 +359,8 @@
         "resource_exhausted",
         "too many requests"
       ],
-      "limit_window": "Daily limit"
+      "limit_window": "Daily limit",
+      "sign_in_note": "You'll paste a free API key. It's checked, then saved only on this phone."
     },
     {
       "id": "github",

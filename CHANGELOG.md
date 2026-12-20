@@ -3,6 +3,17 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.15.1 — 2026-12-20
+
+- **Switching sign-ins just works.** Tapping another model's sign-in while one is open stops the open one and
+  starts the new one, instead of "Finish or cancel the current sign-in first."
+- The sign-in steps scroll into view when you tap a sign-in button, and **Cancel sign-in** sits right under
+  them (it used to be below the log, off screen).
+- Each sign-in says up front what it needs: Claude Code needs Claude Pro, Max or Ultra (a free account stops at
+  "Choose a plan to use Claude Code"); Codex in the terminal is listed for ChatGPT Plus and up; free-key models
+  say you'll paste a key. Free-key sign-in now reads "paste your key", not "sign in with your account".
+- The sign-in log keeps its spaces ("Claude subscription required", not "Claudesubscriptionrequired").
+
 ## 0.15.0 — 2026-12-20
 
 - **Free models in the council.** Three new built-in models take a free API key (no card): **Gemini API**
