@@ -21,6 +21,7 @@ final class Theme {
     static final int MUTED = Color.parseColor("#8F887D");
     static final int GOLD = Color.parseColor("#E2B155");
     static final int GOLD_DIM = Color.parseColor("#3A3020");
+    static final int GOLD_LINE = Color.parseColor("#6B5528");
     static final int GREEN = Color.parseColor("#7CC48A");
     static final int GREEN_DIM = Color.parseColor("#1F2E22");
     static final int ORANGE = Color.parseColor("#E8955A");

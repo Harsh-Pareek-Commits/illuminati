@@ -527,22 +527,17 @@ public class HomeActivity extends Activity implements Council.Listener {
         String key = chatId + ":" + index;
         boolean open = !collapsedTurns.contains(key);
 
-        if (live) {
-            LinearLayout tl = column();
-            tl.setPadding(0, dp(18), 0, 0);
-            for (JSONObject m : debate) tl.addView(timelineItem(m, false));
-            tl.addView(thinkingRow());
-            msgList.addView(tl);
-            return;
+        if (open || live) {
+            LinearLayout flow = column();
+            flow.setPadding(0, dp(14), 0, 0);
+            for (JSONObject m : debate) {
+                if ("revision".equals(m.optString("kind"))) flow.addView(roundDivider("Round " + m.optInt("version")));
+                flow.addView(agentBubble(m));
+            }
+            if (live) flow.addView(thinkingRow());
+            msgList.addView(flow);
         }
-        // Chronological, like a group chat: every model's turn, then the council's final answer.
-        if (open && !debate.isEmpty()) {
-            LinearLayout tl = column();
-            tl.setPadding(0, dp(18), 0, 0);
-            for (int i = 0; i < debate.size(); i++) tl.addView(timelineItem(debate.get(i), i == debate.size() - 1 && fin == null));
-            msgList.addView(tl);
-        }
-        if (fin != null) msgList.addView(answerBlock(fin, debate, key, open));
+        if (fin != null && !live) msgList.addView(answerBlock(fin, debate, key, open));
     }
 
     private View userBubble(String s) {
@@ -565,27 +560,27 @@ public class HomeActivity extends Activity implements Council.Listener {
     private View answerBlock(JSONObject f, List<JSONObject> debate, String key, boolean open) {
         String state = f.optString("state");
         String answer = f.optString("final");
+        boolean good = "CONVERGED".equals(state);
         LinearLayout b = column();
-        b.setPadding(0, dp(18), 0, 0);
+        b.setPadding(dp(16), dp(14), dp(16), dp(14));
+        b.setBackground(Theme.rounded(this, Theme.SURFACE, answer.isEmpty() ? RED_DIM : good ? Theme.GOLD_LINE : ORANGE_DIM, 20));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(open ? 4 : 18);
+        b.setLayoutParams(lp);
 
         LinearLayout head = row();
-        List<String> who = new ArrayList<>();
-        for (JSONObject m : debate) if (m.has("agent") && !who.contains(m.optString("agent"))) who.add(m.optString("agent"));
-        if (!who.isEmpty()) head.addView(avatarStack(who, 24));
-        TextView lab = sans("Council", 14, SOFT, Theme.sansMedium());
-        lab.setPadding(dp(who.isEmpty() ? 0 : 10), 0, dp(10), 0);
-        head.addView(lab);
+        head.addView(sans("\u2726  Council answer", 13.5f, answer.isEmpty() ? RED : GOLD, Theme.sansBold()), weight());
         head.addView(stateChip(state, debate));
         b.addView(head);
 
         String summary = f.optString("summary");
-        if (!summary.isEmpty() && (answer.isEmpty() || !"CONVERGED".equals(state))) {
+        if (!summary.isEmpty() && (answer.isEmpty() || !good)) {
             TextView s = sans(summary, 13.5f, answer.isEmpty() ? RED : MUTED, Theme.sans());
             s.setLineSpacing(0, 1.2f);
-            b.addView(gap(s, 10, 0));
+            b.addView(gap(s, 8, 0));
         }
         if (!answer.isEmpty()) {
-            TextView body = sans("", 17, TEXT, Theme.serif());
+            TextView body = sans("", 16.5f, TEXT, Theme.serif());
             body.setText(md(answer));
             body.setTextIsSelectable(true);
             body.setLineSpacing(dp(3), 1.18f);
@@ -598,9 +593,15 @@ public class HomeActivity extends Activity implements Council.Listener {
                 ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("answer", answer));
                 toast("Copied");
             }));
+            actions.addView(smallPill("Share", v -> {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_TEXT, answer);
+                startActivity(Intent.createChooser(share, "Share the answer"));
+            }));
         }
         if (!debate.isEmpty()) {
-            actions.addView(smallPill((open ? "Hide the debate" : "Show the debate") + "  \u00B7  " + debate.size(),
+            actions.addView(smallPill(open ? "Hide the conversation" : "Show the conversation",
                     v -> { if (!collapsedTurns.remove(key)) collapsedTurns.add(key); renderMessages(false); }));
         }
         b.addView(actions);
@@ -614,9 +615,9 @@ public class HomeActivity extends Activity implements Council.Listener {
         int fg, bg;
         switch (state) {
             case "CONVERGED":
-                text = "\u2713 Agreed" + (rounds > 1 ? " after " + rounds + " rounds" : "");
+                text = "Agreed" + (rounds > 1 ? " in " + rounds + " rounds" : "");
                 fg = GREEN; bg = GREEN_DIM; break;
-            case "ROUND_LIMIT_REACHED": text = "Round limit \u00B7 open issues"; fg = ORANGE; bg = ORANGE_DIM; break;
+            case "ROUND_LIMIT_REACHED": text = "Still some disagreement"; fg = ORANGE; bg = ORANGE_DIM; break;
             case "PARTIAL_REVIEW": text = "Partly reviewed"; fg = ORANGE; bg = ORANGE_DIM; break;
             case "PAUSED_AUTH": text = "Needs sign-in"; fg = RED; bg = RED_DIM; break;
             case "PAUSED_QUOTA": text = "Plan limit hit"; fg = RED; bg = RED_DIM; break;
@@ -642,113 +643,124 @@ public class HomeActivity extends Activity implements Council.Listener {
         }
     }
 
-    /** One step of the debate: avatar with a connecting line, who did what, and the content. */
-    private View timelineItem(JSONObject m, boolean last) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout rail = column();
-        rail.setGravity(Gravity.CENTER_HORIZONTAL);
-        String role = m.optString("role");
-        String agent = m.optString("agent");
-        if ("note".equals(role)) {
-            View dot = new View(this);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(LINE);
-            dot.setBackground(g);
-            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(8), dp(8));
-            dl.topMargin = dp(6);
-            rail.addView(dot, dl);
-        } else {
-            rail.addView(Theme.avatar(this, m.optString("name"), color(agent), 28), new LinearLayout.LayoutParams(dp(28), dp(28)));
-        }
-        View line = new View(this);
-        line.setBackgroundColor(last ? 0 : LINE);
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(2), 0, 1);
-        ll.topMargin = dp(4);
-        rail.addView(line, ll);
-        r.addView(rail, new LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT));
-
-        LinearLayout body = column();
-        body.setPadding(dp(12), 0, 0, dp(18));
-        if ("note".equals(role)) {
-            body.addView(sans(m.optString("text"), 13, MUTED, Theme.sans()));
-        } else {
-            String kind = m.optString("kind");
-            String secs = m.has("seconds") ? "  \u00B7  " + Math.round(m.optDouble("seconds")) + " s" : "";
-            String what = "review".equals(kind) ? "reviewed v" + m.optInt("version")
-                    : "draft".equals(kind) ? "drafted v1" : "revised to v" + m.optInt("version");
-            SpannableStringBuilder hd = new SpannableStringBuilder(m.optString("name"));
-            hd.setSpan(new FontSpan(Theme.sansBold()), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            int s0 = hd.length();
-            hd.append("  ").append(what).append(secs);
-            hd.setSpan(new ForegroundColorSpan(MUTED), s0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            TextView h = sans("", 14, TEXT, Theme.sans());
-            h.setText(hd);
-            h.setPadding(0, dp(4), 0, 0);
-            body.addView(h);
-            if ("review".equals(kind)) addReview(body, m);
-            else addDraft(body, m.optString("text"));
-        }
-        r.addView(body, weight());
+    private View roundDivider(String label) {
+        LinearLayout r = row();
+        r.setPadding(0, dp(6), 0, dp(14));
+        View l1 = new View(this), l2 = new View(this);
+        l1.setBackgroundColor(HAIR);
+        l2.setBackgroundColor(HAIR);
+        r.addView(l1, new LinearLayout.LayoutParams(0, dp(1), 1));
+        TextView t = sans(label, 12, MUTED, Theme.sansMedium());
+        t.setPadding(dp(12), 0, dp(12), 0);
+        r.addView(t);
+        r.addView(l2, new LinearLayout.LayoutParams(0, dp(1), 1));
         return r;
     }
 
-    private void addReview(LinearLayout body, JSONObject m) {
-        boolean ok = "approved".equals(m.optString("verdict"));
-        JSONArray issues = m.optJSONArray("issues");
-        int n = issues == null ? 0 : issues.length();
-        TextView v = sans(ok ? "\u2713  Approved" + (n > 0 ? " \u00B7 " + n + " minor note" + (n == 1 ? "" : "s") : "")
-                : "Changes requested \u00B7 " + n + (n == 1 ? " issue" : " issues"), 13, ok ? GREEN : ORANGE, Theme.sansMedium());
-        body.addView(gap(v, 6, 2));
-        for (int i = 0; i < n; i++) {
-            JSONObject is = issues.optJSONObject(i);
-            String sev = is.optString("severity");
-            LinearLayout r = row();
-            r.setGravity(Gravity.TOP);
-            r.setPadding(0, dp(8), 0, 0);
-            int fg = "P1".equals(sev) ? RED : "P2".equals(sev) ? ORANGE : MUTED;
-            int bg = "P1".equals(sev) ? RED_DIM : "P2".equals(sev) ? ORANGE_DIM : SURFACE2;
-            TextView badge = sans(sev, 11, fg, Theme.sansBold());
-            badge.setPadding(dp(7), dp(2), dp(7), dp(2));
-            badge.setBackground(Theme.rounded(this, bg, 0, 8));
-            r.addView(badge);
-            LinearLayout col = column();
-            col.setPadding(dp(10), 0, 0, 0);
-            TextView prob = sans(is.optString("problem"), 14, SOFT, Theme.sans());
-            prob.setLineSpacing(0, 1.15f);
-            prob.setTextIsSelectable(true);
-            col.addView(prob);
-            if (!is.optString("fix").isEmpty()) {
-                TextView fix = sans("Fix: " + is.optString("fix"), 13, MUTED, Theme.sans());
-                fix.setLineSpacing(0, 1.15f);
-                col.addView(gap(fix, 3, 0));
-            }
-            r.addView(col, weight());
-            body.addView(r);
+    /** One council member speaking: avatar, name, and what they said, in their own words. */
+    private View agentBubble(JSONObject m) {
+        if ("note".equals(m.optString("role"))) {
+            TextView n = sans(m.optString("text"), 12.5f, MUTED, Theme.sans());
+            n.setGravity(Gravity.CENTER);
+            n.setPadding(dp(16), dp(2), dp(16), dp(14));
+            return n;
         }
+        String agent = m.optString("agent");
+        String kind = m.optString("kind");
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setPadding(0, 0, dp(18), dp(14));
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(dp(30), dp(30));
+        al.topMargin = dp(2);
+        r.addView(Theme.avatar(this, m.optString("name"), color(agent), 30), al);
+
+        LinearLayout col = column();
+        col.setPadding(dp(10), 0, 0, 0);
+        SpannableStringBuilder hd = new SpannableStringBuilder(m.optString("name"));
+        hd.setSpan(new FontSpan(Theme.sansBold()), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        hd.setSpan(new ForegroundColorSpan(TEXT), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        String what = "draft".equals(kind) ? "first draft" : "revision".equals(kind) ? "revised the answer" : "";
+        if (!what.isEmpty()) hd.append("  \u00B7  ").append(what);
+        col.addView(sans("", 12.5f, MUTED, Theme.sans()));
+        ((TextView) col.getChildAt(0)).setText(hd);
+
+        LinearLayout bubble = column();
+        bubble.setPadding(dp(14), dp(11), dp(14), dp(12));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(SURFACE);
+        g.setStroke(dp(1), HAIR);
+        float rr = dp(18);
+        g.setCornerRadii(new float[]{dp(5), dp(5), rr, rr, rr, rr, rr, rr});
+        bubble.setBackground(g);
+
+        if ("review".equals(kind)) {
+            boolean ok = "approved".equals(m.optString("verdict"));
+            TextView chip = sans(ok ? "Agrees" : "Has concerns", 11.5f, ok ? GREEN : ORANGE, Theme.sansMedium());
+            chip.setPadding(dp(9), dp(3), dp(9), dp(3));
+            chip.setBackground(Theme.rounded(this, ok ? GREEN_DIM : ORANGE_DIM, 0, 10));
+            LinearLayout chipRow = row();
+            chipRow.addView(chip);
+            bubble.addView(chipRow);
+            String said = m.optString("text");
+            if (said.isEmpty()) said = spokenIssues(m.optJSONArray("issues"), ok);
+            TextView t = sans(said, 14.5f, TEXT, Theme.sans());
+            t.setLineSpacing(dp(1), 1.2f);
+            t.setTextIsSelectable(true);
+            bubble.addView(gap(t, 8, 0));
+        } else if ("revision".equals(kind)) {
+            String reply = m.optString("reply");
+            if (!reply.isEmpty()) {
+                TextView t = sans(reply, 14.5f, TEXT, Theme.sans());
+                t.setLineSpacing(dp(1), 1.2f);
+                t.setTextIsSelectable(true);
+                bubble.addView(t);
+            }
+            bubble.addView(gap(answerPreview("Revised answer", m.optString("text")), reply.isEmpty() ? 0 : 10, 0));
+        } else {
+            bubble.addView(answerPreview(null, m.optString("text")));
+        }
+        col.addView(gap(bubble, 5, 0));
+        r.addView(col, weight());
+        return r;
     }
 
-    private void addDraft(LinearLayout body, String text) {
+    /** Older reviews have no spoken message: say the points in plain words, without labels. */
+    private static String spokenIssues(JSONArray issues, boolean ok) {
+        if (issues == null || issues.length() == 0) return ok ? "Looks good to me." : "I have concerns.";
+        StringBuilder b = new StringBuilder(ok ? "Looks good. Small things: " : "I'd change a few things. ");
+        for (int i = 0; i < issues.length(); i++) {
+            String p = issues.optJSONObject(i).optString("problem").trim();
+            if (p.isEmpty()) continue;
+            b.append(p).append(p.endsWith(".") ? " " : ". ");
+        }
+        return b.toString().trim();
+    }
+
+    /** A draft inside a bubble: serif, first lines only, tap to read all. */
+    private View answerPreview(String label, String text) {
         LinearLayout box = column();
-        box.setPadding(dp(14), dp(12), dp(14), dp(12));
-        box.setBackground(Theme.rounded(this, BG, HAIR, 14));
-        TextView t = sans("", 15, SOFT, Theme.serif());
+        if (label != null) {
+            box.setPadding(dp(12), dp(10), dp(12), dp(10));
+            box.setBackground(Theme.rounded(this, BG, HAIR, 12));
+            box.addView(gap(sans(label, 11.5f, GOLD, Theme.sansMedium()), 0, 4));
+        }
+        TextView t = sans("", 14.5f, SOFT, Theme.serif());
         t.setText(md(text));
         t.setLineSpacing(dp(2), 1.12f);
-        t.setMaxLines(5);
+        t.setMaxLines(label == null ? 6 : 4);
         t.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(t);
-        TextView more = sans("Show all", 13, GOLD, Theme.sansMedium());
+        TextView more = sans("Read all", 13, GOLD, Theme.sansMedium());
         more.setPadding(0, dp(8), 0, 0);
+        int lines = label == null ? 6 : 4;
         more.setOnClickListener(v -> {
             boolean full = t.getMaxLines() == Integer.MAX_VALUE;
-            t.setMaxLines(full ? 5 : Integer.MAX_VALUE);
+            t.setMaxLines(full ? lines : Integer.MAX_VALUE);
             t.setTextIsSelectable(!full);
-            more.setText(full ? "Show all" : "Show less");
+            more.setText(full ? "Read all" : "Show less");
         });
         box.addView(more);
-        body.addView(gap(box, 8, 0));
+        return box;
     }
 
     private View thinkingRow() {

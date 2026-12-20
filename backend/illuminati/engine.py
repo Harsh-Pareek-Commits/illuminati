@@ -186,7 +186,25 @@ def parse_review(text):
                       "fix": str(it.get("fix", ""))[:500]})
     blocking = [i for i in clean if i["severity"] in ("P1", "P2")]
     verdict = "changes_required" if blocking else "approved"  # the issues decide, not the label
-    return {"verdict": verdict, "issues": clean}
+    message = r.get("message", "")
+    if not isinstance(message, str):
+        raise ValueError("message must be text")
+    return {"verdict": verdict, "issues": clean, "message": message.strip()[:1500]}
+
+
+ANSWER_MARK = "==="
+
+
+def split_reply(text):
+    """Architect's revision: a spoken reply to the critics, a line '===', then the full answer.
+    Without the marker the whole text is the answer (no reply shown)."""
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.strip() == ANSWER_MARK:
+            reply, answer = "\n".join(lines[:i]).strip(), "\n".join(lines[i + 1:]).strip()
+            if answer:
+                return reply[:1500], answer
+    return "", text.strip()
 
 
 # ---------- prompts ----------
@@ -202,33 +220,48 @@ def p_draft(req):
     return "\n\n".join(parts)
 
 
-def p_review(req, draft, version, open_issues):
-    parts = ["You are a critic in a council of AI models. Review the draft answer to the request.",
-             "Report only real problems: errors, unsafe advice, missed requirements, clearly better options.",
-             "P1 = wrong or unsafe, P2 = important gap, P3 = minor. At most 5 issues."]
+def p_review(req, draft, version, open_issues, arch_name, me, others_said):
+    parts = [f"You are {me}, a critic in a small council of AI models working together for a user. "
+             f"{arch_name} wrote the answer below. Review it like a thoughtful colleague in a meeting.",
+             "Raise only real problems: mistakes, unsafe advice, missed requirements, clearly better options. "
+             "Say what is good too."]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
     parts.append("Request:\n" + req["task"])
-    parts.append(f"Draft (version {version}):\n" + draft)
+    parts.append(f"Answer (version {version}):\n" + draft)
     if open_issues:
-        parts.append("Your issues from the last round; check whether each is now fixed:\n"
-                     + "\n".join(f"- [{i['severity']}] {i['problem']}" for i in open_issues))
-    parts.append('Reply with ONLY one JSON object, no other text: {"verdict": "approved" or '
-                 '"changes_required", "issues": [{"severity": "P1|P2|P3", "problem": "...", "fix": "..."}]}. '
-                 'Approve when there is no P1 or P2 issue.')
+        parts.append("Points you raised last round; check whether each is now handled:\n"
+                     + "\n".join(f"- {i['problem']}" for i in open_issues))
+    if others_said:
+        parts.append("Other critics already said this round (you may agree or disagree with them):\n" + others_said)
+    parts.append(
+        'Reply with ONLY one JSON object, no other text:\n'
+        '{"message": "...", "verdict": "approved" or "changes_required", '
+        '"issues": [{"severity": "P1|P2|P3", "problem": "...", "fix": "..."}]}\n'
+        f'"message" is what you say out loud to {arch_name}: 2 to 5 natural sentences in first person, '
+        f'addressing {arch_name} by name, like "I agree with..., but I disagree with... because...". '
+        'Never mention severities, labels, IDs or JSON in the message.\n'
+        '"issues" is for the record: P1 = wrong or unsafe, P2 = important gap, P3 = minor; at most 5. '
+        'Approve when there is no P1 or P2 issue.')
     return "\n\n".join(parts)
 
 
-def p_revise(req, draft, issues):
-    lines = "\n".join(f"- [{i['severity']}] ({i['by']}) {i['problem']} Fix: {i['fix']}" for i in issues)
-    parts = ["You are the architect. Critics reviewed your answer. Rewrite the COMPLETE answer, fixing every "
-             "P1 and P2 issue, and P3 issues where cheap. If you reject an issue, keep your version and add "
-             "one line per rejected issue at the end under 'Not changed:'. Return only the answer, Markdown."]
+def p_revise(req, draft, said, issues):
+    lines = "\n".join(f"- ({i['by']}) {i['problem']} Suggested: {i['fix']}" for i in issues)
+    parts = ["You are the architect in a small council of AI models. The critics just spoke about your answer.",
+             "Fix every serious problem they raised and the small ones where cheap. If you disagree with a point, "
+             "keep your version and say why.",
+             "Reply in this exact shape:\n"
+             "1) What you say out loud to the critics: 2 to 5 natural sentences in first person, addressing them "
+             "by name, like \"Good catch, Codex, I moved... I'm keeping... because...\". No labels or IDs.\n"
+             f"2) A line containing only {ANSWER_MARK}\n"
+             "3) The COMPLETE revised answer in Markdown, with no preamble."]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
     parts.append("Request:\n" + req["task"])
     parts.append("Your current answer:\n" + draft)
-    parts.append("Issues:\n" + lines)
+    parts.append("What the critics said:\n" + said)
+    parts.append("Their points for the record:\n" + lines)
     return "\n\n".join(parts)
 
 
@@ -264,15 +297,15 @@ def run(req):
     open_by = {c: [] for c in critics}
     failed_critics = set()
     for rnd in range(1, limits.max_rounds + 1):
-        round_issues = []
+        round_issues, said = [], []
         for c in critics:
             if c in failed_critics:
                 continue
             review = None
-            prompt = p_review(req, draft, version, open_by[c])
+            prompt = p_review(req, draft, version, open_by[c], name(arch), name(c), "\n".join(said))
             for attempt in range(2):
                 try:
-                    text, secs = call(c, prompt, f"reviewing version {version}")
+                    text, secs = call(c, prompt, f"reading version {version}")
                     review = parse_review(text)
                     break
                 except ValueError as e:
@@ -294,8 +327,11 @@ def run(req):
                 continue
             open_by[c] = [i for i in review["issues"] if i["severity"] in ("P1", "P2")]
             round_issues += [dict(i, by=name(c)) for i in review["issues"]]
+            if review["message"]:
+                said.append(f"{name(c)}: {review['message']}")
             emit(event="message", agent=c, name=name(c), role="critic", kind="review", version=version,
-                 verdict=review["verdict"], issues=review["issues"], seconds=round(secs, 1))
+                 verdict=review["verdict"], issues=review["issues"], text=review["message"],
+                 seconds=round(secs, 1))
         active = [c for c in critics if c not in failed_critics]
         if not active:
             return finish(RunState.PARTIAL_REVIEW, draft, "No critic could review the answer.")
@@ -306,14 +342,16 @@ def run(req):
             return finish(RunState.ROUND_LIMIT_REACHED, draft,
                           f"Round limit reached with open issues on version {version}.")
         try:
-            draft, secs = call(arch, p_revise(req, draft, round_issues), f"revising to version {version + 1}")
+            raw, secs = call(arch, p_revise(req, draft, "\n".join(said) or "(no comments)", round_issues),
+                             f"revising to version {version + 1}")
+            reply, draft = split_reply(raw)
         except BudgetExceeded:
             return finish(RunState.ROUND_LIMIT_REACHED, draft, "Call budget used up.")
         except CallError as e:
             return fail_from(e, draft, arch, name)
         version += 1
         emit(event="message", agent=arch, name=name(arch), role="architect", kind="revision",
-             version=version, text=draft, seconds=round(secs, 1))
+             version=version, text=draft, reply=reply, seconds=round(secs, 1))
     return finish(RunState.ROUND_LIMIT_REACHED, draft, "Round limit reached.")
 
 

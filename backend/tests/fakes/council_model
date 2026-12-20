@@ -2,19 +2,19 @@
 # Fake council member. Last argument is the prompt. Behaviour from $FAKE_<id> (approve|reject_once|garbage|fail).
 id=$1; p="${@: -1}"; mode_var="FAKE_$id"; mode="${!mode_var:-approve}"
 state="$HOME/.fake_$id"
-if [[ "$p" == *"You are a critic"* ]]; then
+if [[ "$p" == *"a critic in a small council"* ]]; then
   case $mode in
     garbage) echo "I think it is fine overall."; exit 0;;
     fail) echo "Error: login required" >&2; exit 1;;
     envelope_error) echo '{"status":"ERROR","error":"RESOURCE_EXHAUSTED quota","response":""}'; exit 0;;
     reject_once)
       if [ ! -e "$state" ]; then touch "$state"
-        echo '{"verdict":"changes_required","issues":[{"severity":"P1","problem":"missing budget","fix":"add one"}]}'
+        echo '{"message":"A, I like the route, but I disagree on cost: there is no budget.","verdict":"changes_required","issues":[{"severity":"P1","problem":"missing budget","fix":"add one"}]}'
       else echo '{"verdict":"approved","issues":[]}'; fi; exit 0;;
     *) echo '{"type":"result","result":"{\"verdict\": \"approved\", \"issues\": [{\"severity\": \"P3\", \"problem\": \"typo\"}]}"}'; exit 0;;
   esac
-elif [[ "$p" == *"Rewrite the COMPLETE"* ]]; then
-  echo '{"result": "Plan v2 with a budget"}'
+elif [[ "$p" == *"The critics just spoke"* ]]; then
+  printf '%s' '{"result": "Fair point, B. I added a budget.\n===\nPlan v2 with a budget"}'
 else
   echo '{"result": "Plan v1"}'
 fi

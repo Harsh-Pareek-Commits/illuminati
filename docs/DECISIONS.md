@@ -39,3 +39,4 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-19 | agy unpinned, version recorded by safety tests | installer serves latest only; no documented update switch; tests must pass on the recorded version |
 | 2026-12-20 | Keyring: `--unlock` then `--start`, wait for Locked=false | one-step `--foreground --unlock` left it locked ~15% of runs |
 | 2026-12-20 | Flexible spacers use `LayoutParams(0, 0, 1)` | a bare View with wrap_content height takes all offered height (hid the chat in 0.7.0) |
+| 2026-12-20 | Reviews carry a spoken `message`; revisions are `reply` + `===` + answer | user wants a human conversation, not labels; severities stay in JSON for convergence |

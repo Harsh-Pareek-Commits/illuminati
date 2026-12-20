@@ -3,6 +3,15 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.8.0 — 2026-12-20
+
+- **The council talks like people.** Critics speak to the architect by name in their own words ("Claude, I agree
+  with..., but I disagree with... because..."), can agree or disagree with each other, and the architect answers
+  them before giving the revised answer. No P1/P2 labels on screen; severities stay internal so the engine still
+  knows when they agree.
+- Chat is a group conversation: each AI in its own bubble with avatar and an "Agrees" / "Has concerns" chip,
+  "Round 2" dividers, then a gold-framed **Council answer** with Copy, Share and "Hide the conversation".
+
 ## 0.7.2 — 2026-12-20
 
 - Fix: the chat composer filled the whole screen and hid the conversation. An empty spacer View with

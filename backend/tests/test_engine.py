@@ -95,3 +95,19 @@ def test_codex_jsonl_agent_message_is_extracted():
                      json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "Answer"}}),
                      json.dumps({"type": "turn.completed", "usage": {"input_tokens": 5}})])
     assert extract_text(out) == "Answer"
+
+
+def test_conversation_is_human(tmp_path):
+    """Critics speak in their own words; the architect answers them before the revised answer."""
+    ev = run(tmp_path, {"task": "plan", "architect": "a"}, env_extra={"FAKE_b": "reject_once"})
+    review = next(e for e in ev if e.get("kind") == "review" and e["agent"] == "b")
+    assert review["text"].startswith("A, I like the route")
+    rev = next(e for e in ev if e.get("kind") == "revision")
+    assert rev["reply"] == "Fair point, B. I added a budget." and rev["text"] == "Plan v2 with a budget"
+
+
+def test_split_reply_without_marker_keeps_everything_as_answer():
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import split_reply
+    assert split_reply("just the answer") == ("", "just the answer")
+    assert split_reply("hi\n===\n") == ("", "hi\n===")  # empty answer after the marker: don't lose text

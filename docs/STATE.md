@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-20, v0.7.0: visual redesign (Theme.java, fonts, avatars, timeline).
+**Last update:** 2026-12-20, v0.8.0: human conversation (spoken reviews and replies), group-chat UI.
 
 ## Done
 
