@@ -87,6 +87,7 @@ public class HomeActivity extends Activity implements Council.Listener {
     private final Set<String> collapsedTurns = new HashSet<>();  // debates are shown unless you hide them
     private final List<ObjectAnimator> pulses = new ArrayList<>();
     private LinearLayout msgList;
+    private View lastUserView, lastAnswerView;  // where to scroll: your last question, the latest answer
     private ScrollView msgScroll;
     private TextView sendBtn, modePill;
     private EditText input;
@@ -434,7 +435,10 @@ public class HomeActivity extends Activity implements Council.Listener {
         root.addView(dock);
 
         renderMessages(false);
-        msgScroll.post(() -> msgScroll.fullScroll(View.FOCUS_DOWN));
+        // Open at your last question, so it reads top to bottom: question, conversation, answer.
+        View q = lastUserView;
+        if (council.isRunning(chatId) || q == null) msgScroll.post(() -> msgScroll.fullScroll(View.FOCUS_DOWN));
+        else afterLayout(() -> msgScroll.scrollTo(0, Math.max(0, topIn(q) - dp(8))));
         if (focusInput) {
             focusInput = false;
             input.requestFocus();
@@ -477,6 +481,8 @@ public class HomeActivity extends Activity implements Council.Listener {
         sendBtn.setTextColor(busy ? RED : BG);
         ((GradientDrawable) sendBtn.getBackground()).setColor(busy ? RED_DIM : GOLD);
         msgList.removeAllViews();
+        lastUserView = null;
+        lastAnswerView = null;
         List<JSONObject> msgs = store.messages(chatId);
         if (msgs.isEmpty()) { msgList.addView(emptyState()); return; }
         List<List<JSONObject>> turns = new ArrayList<>();
@@ -485,7 +491,10 @@ public class HomeActivity extends Activity implements Council.Listener {
             turns.get(turns.size() - 1).add(m);
         }
         for (int t = 0; t < turns.size(); t++) renderTurn(t, turns.get(t), busy && t == turns.size() - 1);
-        if (scrollDown) msgScroll.post(() -> msgScroll.fullScroll(View.FOCUS_DOWN));
+        if (!scrollDown) return;
+        View answer = lastAnswerView;
+        if (busy || answer == null) msgScroll.post(() -> msgScroll.fullScroll(View.FOCUS_DOWN));
+        else afterLayout(() -> msgScroll.smoothScrollTo(0, Math.max(0, topIn(answer) - dp(12))));
     }
 
     private View emptyState() {
@@ -520,7 +529,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         List<JSONObject> debate = new ArrayList<>();
         for (JSONObject m : turn) {
             String r = m.optString("role");
-            if ("user".equals(r)) msgList.addView(userBubble(m.optString("text")));
+            if ("user".equals(r)) { lastUserView = userBubble(m.optString("text")); msgList.addView(lastUserView); }
             else if ("final".equals(r)) fin = m;
             else debate.add(m);
         }
@@ -538,7 +547,7 @@ public class HomeActivity extends Activity implements Council.Listener {
             if (live) flow.addView(thinkingRow());
             msgList.addView(flow);
         }
-        if (fin != null && !live) msgList.addView(answerBlock(fin, debate, key, open));
+        if (fin != null && !live) { lastAnswerView = answerBlock(fin, debate, key, open); msgList.addView(lastAnswerView); }
     }
 
     private View userBubble(String s) {
@@ -581,10 +590,10 @@ public class HomeActivity extends Activity implements Council.Listener {
             b.addView(gap(s, 8, 0));
         }
         if (!answer.isEmpty()) {
-            TextView body = sans("", 16.5f, TEXT, Theme.serif());
-            body.setText(md(answer));
+            TextView body = sans("", 16, TEXT, Theme.serif());
+            body.setLineSpacing(dp(2), 1.12f);
+            Md.render(body, answer);
             body.setTextIsSelectable(true);
-            body.setLineSpacing(dp(3), 1.18f);
             b.addView(gap(body, 12, 0));
         }
         LinearLayout actions = row();
@@ -681,7 +690,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout col = column();
         col.setPadding(dp(10), 0, 0, 0);
         SpannableStringBuilder hd = new SpannableStringBuilder(m.optString("name"));
-        hd.setSpan(new FontSpan(Theme.sansBold()), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        hd.setSpan(new Theme.FontSpan(Theme.sansBold()), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         hd.setSpan(new ForegroundColorSpan(TEXT), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         String what = "draft".equals(kind) ? "first draft" : "revision".equals(kind) ? "revised the answer" : "";
         if (!what.isEmpty()) hd.append("  \u00B7  ").append(what);
@@ -749,8 +758,8 @@ public class HomeActivity extends Activity implements Council.Listener {
             box.addView(gap(sans(label, 11.5f, GOLD, Theme.sansMedium()), 0, 4));
         }
         TextView t = sans("", 14.5f, SOFT, Theme.serif());
-        t.setText(md(text));
-        t.setLineSpacing(dp(2), 1.12f);
+        t.setLineSpacing(dp(1), 1.1f);
+        Md.render(t, text);
         t.setMaxLines(label == null ? 6 : 4);
         t.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(t);
@@ -802,96 +811,6 @@ public class HomeActivity extends Activity implements Council.Listener {
     private void stopPulses() {
         for (ObjectAnimator a : pulses) a.cancel();
         pulses.clear();
-    }
-
-    // ================= Markdown (headings, lists, bold, code) =================
-
-    private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
-    private static final Pattern CODE = Pattern.compile("`([^`]+)`");
-    private static final Pattern BULLET = Pattern.compile("^(\\s*)[-*\u2022] (.*)");
-    private static final Pattern NUMBER = Pattern.compile("^(\\s*)(\\d+[.)]) (.*)");
-
-    private CharSequence md(String src) {
-        SpannableStringBuilder out = new SpannableStringBuilder();
-        String[] lines = src.replace("\r", "").split("\n", -1);
-        boolean fence = false;
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            if (line.trim().startsWith("```")) { fence = !fence; continue; }
-            if (line.trim().matches("^(-{3,}|\\*{3,}|_{3,})$")) continue;
-            int start = out.length();
-            if (fence) {
-                out.append(line.isEmpty() ? " " : line);
-                out.setSpan(new TypefaceSpan("monospace"), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new RelativeSizeSpan(0.82f), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new BackgroundColorSpan(RAISED), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new ForegroundColorSpan(SOFT), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            } else {
-                int h = 0;
-                while (h < line.length() && h < 6 && line.charAt(h) == '#') h++;
-                Matcher bm = BULLET.matcher(line), nm = NUMBER.matcher(line);
-                if (h > 0 && h < line.length() && line.charAt(h) == ' ') {
-                    inline(out, line.substring(h + 1));
-                    out.setSpan(new FontSpan(Theme.serifBold()), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    out.setSpan(new RelativeSizeSpan(h == 1 ? 1.32f : h == 2 ? 1.18f : 1.06f), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                } else if (bm.matches()) {
-                    int indent = dp(6) + bm.group(1).length() * dp(8);
-                    out.append("\u2022  ");
-                    out.setSpan(new ForegroundColorSpan(GOLD), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    inline(out, bm.group(2));
-                    out.setSpan(new LeadingMarginSpan.Standard(indent, indent + dp(14)), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                } else if (nm.matches()) {
-                    int indent = dp(4) + nm.group(1).length() * dp(8);
-                    out.append(nm.group(2)).append("  ");
-                    out.setSpan(new ForegroundColorSpan(GOLD), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    inline(out, nm.group(3));
-                    out.setSpan(new LeadingMarginSpan.Standard(indent, indent + dp(20)), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                } else {
-                    inline(out, line);
-                }
-            }
-            if (i < lines.length - 1) out.append('\n');
-        }
-        return out;
-    }
-
-    private void inline(SpannableStringBuilder out, String s) {
-        int pos = 0;
-        Matcher m = CODE.matcher(s);
-        while (m.find()) {
-            bold(out, s.substring(pos, m.start()));
-            int st = out.length();
-            out.append(m.group(1));
-            out.setSpan(new TypefaceSpan("monospace"), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            out.setSpan(new RelativeSizeSpan(0.88f), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            out.setSpan(new BackgroundColorSpan(RAISED), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            out.setSpan(new ForegroundColorSpan(GOLD), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            pos = m.end();
-        }
-        bold(out, s.substring(pos));
-    }
-
-    private void bold(SpannableStringBuilder out, String s) {
-        int pos = 0;
-        Matcher m = BOLD.matcher(s);
-        while (m.find()) {
-            out.append(s, pos, m.start());
-            int st = out.length();
-            out.append(m.group(1));
-            out.setSpan(new FontSpan(Theme.serifBold()), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            out.setSpan(new ForegroundColorSpan(TEXT), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            pos = m.end();
-        }
-        out.append(s.substring(pos));
-    }
-
-    /** Sets a Typeface object (TypefaceSpan(Typeface) needs API 28; minSdk is 26). */
-    private static final class FontSpan extends MetricAffectingSpan {
-        private final Typeface tf;
-        FontSpan(Typeface tf) { this.tf = tf; }
-        @Override public void updateDrawState(TextPaint p) { apply(p); }
-        @Override public void updateMeasureState(TextPaint p) { apply(p); }
-        private void apply(Paint p) { if (tf != null) p.setTypeface(tf); }
     }
 
     // ================= building blocks =================
@@ -1126,6 +1045,20 @@ public class HomeActivity extends Activity implements Council.Listener {
     }
 
     private int dp(float v) { return Theme.dp(this, v); }
+
+    /** Runs once the message list has been measured and laid out, so positions are real. */
+    private void afterLayout(Runnable r) {
+        LinearLayout list = msgList;
+        if (list == null) return;
+        list.post(() -> { if (list.isLayoutRequested()) afterLayout(r); else r.run(); });
+    }
+
+    /** A view's top inside the message list (it may sit inside nested layouts). */
+    private int topIn(View v) {
+        int y = 0;
+        for (View c = v; c != null && c != msgList; c = (View) c.getParent()) y += c.getTop();
+        return y;
+    }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }

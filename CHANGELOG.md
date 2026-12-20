@@ -3,6 +3,13 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.8.2 — 2026-12-20
+
+- Answers are rendered with Markwon (full Markdown): real tables, italics, quotes, code blocks, links;
+  styled in Source Serif with gold list markers, quiet table borders, no big blank gaps.
+- Opening a chat lands on your last question (question, then conversation, then answer); when the council
+  finishes, it scrolls to the top of the answer.
+
 ## 0.8.1 — 2026-12-20
 
 - The council works toward agreement: after round 1, critics only check their earlier points (no new nitpicks);

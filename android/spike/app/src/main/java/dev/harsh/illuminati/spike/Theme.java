@@ -3,7 +3,10 @@ package dev.harsh.illuminati.spike;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextPaint;
+import android.text.style.MetricAffectingSpan;
 import android.view.Gravity;
 import android.widget.TextView;
 
@@ -89,5 +92,14 @@ final class Theme {
         g.setStroke(dp(c, 2), BG);
         t.setBackground(g);
         return t;
+    }
+
+    /** Sets a Typeface object (TypefaceSpan(Typeface) needs API 28; minSdk is 26). */
+    static final class FontSpan extends MetricAffectingSpan {
+        private final Typeface tf;
+        FontSpan(Typeface tf) { this.tf = tf; }
+        @Override public void updateDrawState(TextPaint p) { apply(p); }
+        @Override public void updateMeasureState(TextPaint p) { apply(p); }
+        private void apply(Paint p) { if (tf != null) p.setTypeface(tf); }
     }
 }

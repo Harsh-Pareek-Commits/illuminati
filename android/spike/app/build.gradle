@@ -64,6 +64,9 @@ android {
 
 dependencies {
     implementation 'org.apache.commons:commons-compress:1.27.1'
+    implementation 'io.noties.markwon:core:4.6.2'
+    implementation 'io.noties.markwon:ext-tables:4.6.2'
+    implementation 'io.noties.markwon:ext-strikethrough:4.6.2'
 }
 
 tasks.register('copyCouncil', Copy) {

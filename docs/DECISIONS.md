@@ -41,3 +41,4 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-20 | Flexible spacers use `LayoutParams(0, 0, 1)` | a bare View with wrap_content height takes all offered height (hid the chat in 0.7.0) |
 | 2026-12-20 | Reviews carry a spoken `message`; revisions are `reply` + `===` + answer | user wants a human conversation, not labels; severities stay in JSON for convergence |
 | 2026-12-20 | Staged review (first / later / final) + architect's final fix when objections remain | user wants agreement every time; critics kept adding nitpicks; final fix is labelled honestly (resolved, not CONVERGED) and uses the budget's unused clarify slot |
+| 2026-12-20 | Markwon 4.6.2 (core, tables, strikethrough) for Markdown | home-made renderer showed raw tables and *italics*; Markwon is native TextView spans (no WebView) |
