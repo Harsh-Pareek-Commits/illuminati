@@ -164,6 +164,7 @@ final class Council {
                 Store.set(f, "state", ev.optString("state"));
                 Store.set(f, "final", ev.isNull("final") ? "" : ev.optString("final"));
                 Store.set(f, "summary", ev.optString("summary"));
+                Store.set(f, "resolved", ev.optBoolean("resolved"));
                 st.addMessage(chatId, f);
                 notifyChange(chatId);
                 return true;

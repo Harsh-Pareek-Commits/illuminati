@@ -7,6 +7,8 @@ if [[ "$p" == *"a critic in a small council"* ]]; then
     garbage) echo "I think it is fine overall."; exit 0;;
     fail) echo "Error: login required" >&2; exit 1;;
     envelope_error) echo '{"status":"ERROR","error":"RESOURCE_EXHAUSTED quota","response":""}'; exit 0;;
+    always_reject)
+      echo '{"message":"A, still not convinced about cost.","verdict":"changes_required","issues":[{"severity":"P2","problem":"cost","fix":"x"}]}'; exit 0;;
     reject_once)
       if [ ! -e "$state" ]; then touch "$state"
         echo '{"message":"A, I like the route, but I disagree on cost: there is no budget.","verdict":"changes_required","issues":[{"severity":"P1","problem":"missing budget","fix":"add one"}]}'

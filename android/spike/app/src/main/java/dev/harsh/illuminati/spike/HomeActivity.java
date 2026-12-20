@@ -531,7 +531,8 @@ public class HomeActivity extends Activity implements Council.Listener {
             LinearLayout flow = column();
             flow.setPadding(0, dp(14), 0, 0);
             for (JSONObject m : debate) {
-                if ("revision".equals(m.optString("kind"))) flow.addView(roundDivider("Round " + m.optInt("version")));
+                if ("revision".equals(m.optString("kind")))
+                    flow.addView(roundDivider(m.optBoolean("final") ? "Final touches" : "Round " + m.optInt("version")));
                 flow.addView(agentBubble(m));
             }
             if (live) flow.addView(thinkingRow());
@@ -560,7 +561,7 @@ public class HomeActivity extends Activity implements Council.Listener {
     private View answerBlock(JSONObject f, List<JSONObject> debate, String key, boolean open) {
         String state = f.optString("state");
         String answer = f.optString("final");
-        boolean good = "CONVERGED".equals(state);
+        boolean good = "CONVERGED".equals(state) || f.optBoolean("resolved");
         LinearLayout b = column();
         b.setPadding(dp(16), dp(14), dp(16), dp(14));
         b.setBackground(Theme.rounded(this, Theme.SURFACE, answer.isEmpty() ? RED_DIM : good ? Theme.GOLD_LINE : ORANGE_DIM, 20));
@@ -570,7 +571,7 @@ public class HomeActivity extends Activity implements Council.Listener {
 
         LinearLayout head = row();
         head.addView(sans("\u2726  Council answer", 13.5f, answer.isEmpty() ? RED : GOLD, Theme.sansBold()), weight());
-        head.addView(stateChip(state, debate));
+        head.addView(stateChip(state, debate, f.optBoolean("resolved")));
         b.addView(head);
 
         String summary = f.optString("summary");
@@ -608,7 +609,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         return b;
     }
 
-    private View stateChip(String state, List<JSONObject> debate) {
+    private View stateChip(String state, List<JSONObject> debate, boolean resolved) {
         int rounds = 0;
         for (JSONObject m : debate) if ("review".equals(m.optString("kind"))) rounds = Math.max(rounds, m.optInt("version"));
         String text;
@@ -617,7 +618,10 @@ public class HomeActivity extends Activity implements Council.Listener {
             case "CONVERGED":
                 text = "Agreed" + (rounds > 1 ? " in " + rounds + " rounds" : "");
                 fg = GREEN; bg = GREEN_DIM; break;
-            case "ROUND_LIMIT_REACHED": text = "Still some disagreement"; fg = ORANGE; bg = ORANGE_DIM; break;
+            case "ROUND_LIMIT_REACHED":
+                if (resolved) { text = "Final points worked in"; fg = GOLD; bg = GOLD_DIM; }
+                else { text = "Still some disagreement"; fg = ORANGE; bg = ORANGE_DIM; }
+                break;
             case "PARTIAL_REVIEW": text = "Partly reviewed"; fg = ORANGE; bg = ORANGE_DIM; break;
             case "PAUSED_AUTH": text = "Needs sign-in"; fg = RED; bg = RED_DIM; break;
             case "PAUSED_QUOTA": text = "Plan limit hit"; fg = RED; bg = RED_DIM; break;

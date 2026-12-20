@@ -220,7 +220,7 @@ def p_draft(req):
     return "\n\n".join(parts)
 
 
-def p_review(req, draft, version, open_issues, arch_name, me, others_said):
+def p_review(req, draft, version, open_issues, arch_name, me, others_said, stage="first"):
     parts = [f"You are {me}, a critic in a small council of AI models working together for a user. "
              f"{arch_name} wrote the answer below. Review it like a thoughtful colleague in a meeting.",
              "Raise only real problems: mistakes, unsafe advice, missed requirements, clearly better options. "
@@ -234,6 +234,14 @@ def p_review(req, draft, version, open_issues, arch_name, me, others_said):
                      + "\n".join(f"- {i['problem']}" for i in open_issues))
     if others_said:
         parts.append("Other critics already said this round (you may agree or disagree with them):\n" + others_said)
+    if stage == "later":
+        parts.append("This is a follow-up round. Check whether your earlier points are handled. Do not raise new "
+                     "minor points or extra nice-to-haves now; a new point may only block if the answer is actually "
+                     "wrong or unsafe. Polish ideas go in as P3, which does not block.")
+    elif stage == "final":
+        parts.append("This is the LAST round: the user needs one agreed answer now. Agree (approved) unless the "
+                     "answer is actually wrong, unsafe, or misses something the user explicitly asked for. Anything "
+                     "else is a P3 suggestion and does not block. If you agree, say so plainly in your message.")
     parts.append(
         'Reply with ONLY one JSON object, no other text:\n'
         '{"message": "...", "verdict": "approved" or "changes_required", '
@@ -246,7 +254,7 @@ def p_review(req, draft, version, open_issues, arch_name, me, others_said):
     return "\n\n".join(parts)
 
 
-def p_revise(req, draft, said, issues):
+def p_revise(req, draft, said, issues, final=False):
     lines = "\n".join(f"- ({i['by']}) {i['problem']} Suggested: {i['fix']}" for i in issues)
     parts = ["You are the architect in a small council of AI models. The critics just spoke about your answer.",
              "Fix every serious problem they raised and the small ones where cheap. If you disagree with a point, "
@@ -262,6 +270,9 @@ def p_revise(req, draft, said, issues):
     parts.append("Your current answer:\n" + draft)
     parts.append("What the critics said:\n" + said)
     parts.append("Their points for the record:\n" + lines)
+    if final:
+        parts.append("This is the final version the user will get; there is no further review. Work in every "
+                     "remaining point you agree with, and in your reply say briefly how you settled each one.")
     return "\n\n".join(parts)
 
 
@@ -302,7 +313,8 @@ def run(req):
             if c in failed_critics:
                 continue
             review = None
-            prompt = p_review(req, draft, version, open_by[c], name(arch), name(c), "\n".join(said))
+            stage = "final" if rnd == limits.max_rounds else "first" if rnd == 1 else "later"
+            prompt = p_review(req, draft, version, open_by[c], name(arch), name(c), "\n".join(said), stage)
             for attempt in range(2):
                 try:
                     text, secs = call(c, prompt, f"reading version {version}")
@@ -339,8 +351,20 @@ def run(req):
             state = RunState.CONVERGED if not failed_critics else RunState.PARTIAL_REVIEW
             return finish(state, draft, f"All critics approved version {version}.")
         if rnd == limits.max_rounds:
+            # Last round and someone still objects: the architect works the remaining points into the final
+            # answer. It is not reviewed again, so it is reported as "last points worked in", not as agreement.
+            try:
+                raw, secs = call(arch, p_revise(req, draft, "\n".join(said) or "(no comments)", round_issues, final=True),
+                                 "working in the last points")
+            except (BudgetExceeded, CallError):
+                return finish(RunState.ROUND_LIMIT_REACHED, draft,
+                              f"Round limit reached with open points on version {version}.")
+            reply, draft = split_reply(raw)
+            version += 1
+            emit(event="message", agent=arch, name=name(arch), role="architect", kind="revision",
+                 version=version, text=draft, reply=reply, final=True, seconds=round(secs, 1))
             return finish(RunState.ROUND_LIMIT_REACHED, draft,
-                          f"Round limit reached with open issues on version {version}.")
+                          f"{name(arch)} worked the critics' last points into this final answer.", resolved=True)
         try:
             raw, secs = call(arch, p_revise(req, draft, "\n".join(said) or "(no comments)", round_issues),
                              f"revising to version {version + 1}")
@@ -364,8 +388,8 @@ def fail_from(e, draft, mid, name):
     return finish(state, draft, msg)
 
 
-def finish(state, final, summary):
-    emit(event="done", state=state.value, final=final, summary=summary)
+def finish(state, final, summary, resolved=False):
+    emit(event="done", state=state.value, final=final, summary=summary, resolved=resolved)
     return state
 
 

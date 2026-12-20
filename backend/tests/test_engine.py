@@ -111,3 +111,21 @@ def test_split_reply_without_marker_keeps_everything_as_answer():
     from illuminati.engine import split_reply
     assert split_reply("just the answer") == ("", "just the answer")
     assert split_reply("hi\n===\n") == ("", "hi\n===")  # empty answer after the marker: don't lose text
+
+
+def test_last_points_are_worked_in_when_critics_never_agree(tmp_path):
+    ev = run(tmp_path, {"task": "x", "architect": "a", "mode": "quick", "critics": ["b"]},
+             env_extra={"FAKE_b": "always_reject"})
+    revs = [e for e in ev if e.get("kind") == "revision"]
+    assert revs[-1].get("final") is True
+    d = done(ev)
+    assert d["state"] == "ROUND_LIMIT_REACHED" and d["resolved"] is True and d["final"] == revs[-1]["text"]
+
+
+def test_final_round_prompt_asks_for_agreement():
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import p_review
+    req = {"task": "t"}
+    assert "LAST round" in p_review(req, "d", 3, [], "Claude", "Codex", "", "final")
+    assert "Do not raise new" in p_review(req, "d", 2, [], "Claude", "Codex", "", "later")
+    assert "LAST round" not in p_review(req, "d", 1, [], "Claude", "Codex", "", "first")

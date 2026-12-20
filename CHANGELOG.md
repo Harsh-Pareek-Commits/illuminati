@@ -3,6 +3,14 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.8.1 — 2026-12-20
+
+- The council works toward agreement: after round 1, critics only check their earlier points (no new nitpicks);
+  in the last round they agree unless the answer is wrong, unsafe or misses what you asked for.
+- If a critic still objects after the last round, the architect works those points into the final answer
+  ("Final touches"), and the answer shows **Final points worked in** instead of "Still some disagreement".
+  It never claims agreement the critics did not give.
+
 ## 0.8.0 — 2026-12-20
 
 - **The council talks like people.** Critics speak to the architect by name in their own words ("Claude, I agree
