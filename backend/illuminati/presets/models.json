@@ -51,7 +51,7 @@
         "anthropic"
       ],
       "prompt_via": "stdin",
-      "sign_in_note": "Claude Code needs a Claude Pro, Max or Ultra plan. A free Claude account stops at \"Choose a plan to use Claude Code\". For free models, use Gemini API, OpenRouter or Groq below."
+      "sign_in_note": "Claude Code needs a Claude Pro, Max or Ultra plan. If the page says \"Choose a plan to use Claude Code\", the browser is signed in to an account without one, and no code will come: tap Switch account at the bottom of that page and use your paid account. With no paid plan, use the free Gemini API, OpenRouter or Groq keys instead."
     },
     {
       "id": "codex",

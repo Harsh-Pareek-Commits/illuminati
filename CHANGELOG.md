@@ -10,7 +10,8 @@ Every user-visible change bumps `VERSION` and adds an entry here in the same com
 - The sign-in steps scroll into view when you tap a sign-in button, and **Cancel sign-in** sits right under
   them (it used to be below the log, off screen).
 - Each sign-in says up front what it needs: Claude Code needs Claude Pro, Max or Ultra (a free account stops at
-  "Choose a plan to use Claude Code"); Codex in the terminal is listed for ChatGPT Plus and up; free-key models
+  "Choose a plan to use Claude Code" and sends no code; tap Switch account on that page to use a paid
+  account); Codex in the terminal is listed for ChatGPT Plus and up; free-key models
   say you'll paste a key. Free-key sign-in now reads "paste your key", not "sign in with your account".
 - The sign-in log keeps its spaces ("Claude subscription required", not "Claudesubscriptionrequired").
 
