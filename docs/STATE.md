@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-20, v0.12.0: new logo/app icon and a new home screen (v0.11.1: council token use cut; v0.11.0: redesign, black theme, repo auto-sync).
+**Last update:** 2026-12-20, v0.13.0: Harsh's woven logo, side menu (projects/chats by last use), Home brief + New chat + usage rings.
 
 ## Done
 
@@ -61,3 +61,4 @@ Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle
 - v0.11.0: redesigned UI (Black default, Warm option), auto-sync replaces Pull latest. Not yet seen on the phone: the new screens (no emulator here; compiled against android-all only), sync timing and battery with a real repo.
 - v0.11.1: token trim (see CHANGELOG). Measured with recorded runs only (`tests/test_engine.py` token tests); real per-call counts show in each model's usage. Not yet checked on the phone: Codex accepting `-c model_reasoning_effort="low"` before `exec` (if it errors, that review is left out and the run says so).
 - v0.12.0: new logo + adaptive icon, new home (ideas, Continue, project grid, council cards). Icon preview rendered from the same geometry; the screens are still unseen on the phone.
+- v0.13.0: woven logo from Harsh's reference, side menu, Home brief/New chat/usage rings. Unseen on the phone.

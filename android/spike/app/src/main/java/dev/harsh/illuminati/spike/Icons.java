@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable;
  * any size and follow the theme's colours. No image files, no icon library.
  */
 final class Icons extends Drawable {
-    enum Kind { BACK, CHEVRON, DOWN, PLUS, SEND, STOP, SETTINGS, SYNC, CODE, BRANCH, EDIT, COPY, SHARE, SPARK, CHECK, CHAT }
+    enum Kind { BACK, CHEVRON, DOWN, PLUS, SEND, STOP, SETTINGS, SYNC, CODE, BRANCH, EDIT, COPY, SHARE, SPARK, CHECK, CHAT, MENU, FOLDER }
 
     private final Kind kind;
     private final float strokePx;
@@ -87,6 +87,12 @@ final class Icons extends Drawable {
                 solid.quadTo(10.8f, 13.2f, 2.5f, 12); solid.quadTo(10.8f, 10.8f, 12, 2.5f); solid.close();
                 break;
             case CHECK: poly(5, 12.5f, 10, 17.5f, 19, 7); break;
+            case MENU: poly(4, 7, 20, 7); poly(4, 12, 20, 12); poly(4, 17, 14, 17); break;
+            case FOLDER:
+                p.moveTo(3.5f, 7); p.quadTo(3.5f, 5, 5.5f, 5); p.lineTo(9.5f, 5); p.lineTo(11.5f, 7.5f);
+                p.lineTo(18.5f, 7.5f); p.quadTo(20.5f, 7.5f, 20.5f, 9.5f); p.lineTo(20.5f, 17);
+                p.quadTo(20.5f, 19, 18.5f, 19); p.lineTo(5.5f, 19); p.quadTo(3.5f, 19, 3.5f, 17); p.close();
+                break;
             case CHAT:
                 p.moveTo(5, 5); p.lineTo(19, 5); p.quadTo(21, 5, 21, 7); p.lineTo(21, 15);
                 p.quadTo(21, 17, 19, 17); p.lineTo(11, 17); p.lineTo(7, 20.5f); p.lineTo(7, 17);
