@@ -142,7 +142,7 @@ def test_repo_mode_end_to_end(tmp_path):
     for c in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
         subprocess.run(["git", "-C", str(r), *c], check=True, env=env)
     ev = run(tmp_path, {"task": "make the step 100", "architect": "a", "critics": ["b"], "repo": str(r),
-                        "run_id": "abc"}, env_extra={"FAKE_b": "reject_once"})
+                        "run_id": "abc", "allow_changes": True}, env_extra={"FAKE_b": "reject_once"})
     kinds = [e.get("kind") for e in ev if e["event"] == "message"]
     assert kinds == ["scout", "draft", "review", "revision", "review"]
     d = done(ev)
@@ -222,3 +222,28 @@ def test_argument_prompt_is_cut_in_the_middle():
     assert len(out.encode()) <= ARG_MAX_BYTES
     assert out.startswith("ROLE AND RULES") and out.endswith("is this connected to git?") and "cut here" in out
     assert fit_arg("short") == "short"
+
+
+def test_repo_is_read_only_unless_changes_are_allowed(tmp_path):
+    """Default: the council reads the code and answers in words; no branch, no edits, even if a model writes
+    edit blocks."""
+    r = tmp_path / "proj"
+    r.mkdir()
+    (r / "Strikes.kt").write_text("val step = 50\n")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    for c in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+        subprocess.run(["git", "-C", str(r), *c], check=True, env=env)
+    ev = run(tmp_path, {"task": "review the strikes logic", "architect": "a", "critics": ["b"], "repo": str(r)})
+    kinds = [e.get("kind") for e in ev if e["event"] == "message"]
+    assert kinds[0] == "scout" and "draft" in kinds
+    d = done(ev)
+    assert "repo" not in d and d["state"] == "CONVERGED"
+    assert (r / "Strikes.kt").read_text() == "val step = 50\n"
+    head = subprocess.run(["git", "-C", str(r), "branch", "--list"], capture_output=True, text=True).stdout
+    assert head.strip() == "* main"
+    draft_prompt_marker = "don't write edit blocks"
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import p_draft, p_review
+    assert draft_prompt_marker in p_draft({"task": "t", "code": "x"})
+    assert draft_prompt_marker in p_review({"task": "t", "code": "x"}, "d", 1, [], "A", "B", "")

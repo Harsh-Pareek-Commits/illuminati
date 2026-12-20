@@ -49,3 +49,4 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-20 | gh sign-in with GH_PROMPT_DISABLED=1 | its survey prompts ignored the app's Enter; non-interactive web flow prints URL + code |
 | 2026-12-20 | @mention = direct reply (RunState.ANSWERED), no debate | user wants to talk to one model; mentions come from registry `mentions` (plug-and-play) |
 | 2026-12-20 | Registry `prompt_via`: stdin for Claude and Codex, arg (fitted to 120 KB) for agy | E2BIG on a NIFTY Desk review; agy documents no plain stdin prompt |
+| 2026-12-20 | Repo projects read-only by default; `allow_changes` only from 'Make these changes' + confirm, per request | user: no code changes, and always ask before any change |

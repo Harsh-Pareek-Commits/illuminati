@@ -3,6 +3,14 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.10.0 — 2026-12-20
+
+- **Code is read-only by default.** In a code project the council reads the repo (picks files, reads docs and
+  git state) and answers in words: no edits, no branch, nothing pushed. Models are told not to write patches.
+- **Changes only when you ask, every time.** Under a read-only answer: "Make these changes" -> a confirmation
+  -> the architect writes the change from that answer on a new branch, critics review the diff. Push and pull
+  request still ask separately.
+
 ## 0.9.5 — 2026-12-20
 
 - Fix: "Argument list too long" on big code requests. The whole prompt was passed as one command-line argument

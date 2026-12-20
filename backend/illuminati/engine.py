@@ -298,6 +298,9 @@ def p_draft(req):
         parts.append("Project instructions:\n" + req["instructions"])
     if req.get("context"):
         parts.append("Earlier result in this chat (for context):\n" + req["context"][-6000:])
+    if req.get("code"):
+        parts.append("The user's project code (read-only: give advice in words, with file and function names; "
+                     "don't write edit blocks or patches, the user doesn't want code changes):\n" + req["code"])
     parts.append("Request:\n" + req["task"])
     return "\n\n".join(parts)
 
@@ -309,6 +312,9 @@ def p_review(req, draft, version, open_issues, arch_name, me, others_said, stage
              "Say what is good too."]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
+    if req.get("code"):
+        parts.append("The user's project code (read-only: give advice in words, with file and function names; "
+                     "don't write edit blocks or patches, the user doesn't want code changes):\n" + req["code"])
     parts.append("Request:\n" + req["task"])
     parts.append(f"Answer (version {version}):\n" + draft)
     if open_issues:
@@ -348,6 +354,9 @@ def p_revise(req, draft, said, issues, final=False):
              "3) The COMPLETE revised answer in Markdown, with no preamble."]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
+    if req.get("code"):
+        parts.append("The user's project code (read-only: give advice in words, with file and function names; "
+                     "don't write edit blocks or patches, the user doesn't want code changes):\n" + req["code"])
     parts.append("Request:\n" + req["task"])
     parts.append("Your current answer:\n" + draft)
     parts.append("What the critics said:\n" + said)
@@ -361,12 +370,14 @@ def p_revise(req, draft, said, issues, final=False):
 # ---------- run ----------
 
 REG = {}
+ENABLED = []
 
 
 def run(req):
     reg, enabled = load_models()
     REG.clear()
     REG.update(reg)
+    ENABLED[:] = enabled
     arch, critics = pick_roles(req, enabled)
     if not arch:
         return finish(RunState.FAILED, None, "No model has passed the safety tests yet. Open Settings.")
@@ -387,8 +398,15 @@ def run(req):
 
     if req.get("direct") is not None:
         return run_direct(req, reg, enabled, call, name)
-    if req.get("repo"):
+    if req.get("repo") and req.get("allow_changes"):
         return run_repo(req, arch, critics, limits, budget, call, name)
+    if req.get("repo"):
+        # Read-only (the default): the architect picks the files to read, then the normal debate runs over
+        # the code in words. Nothing is edited, no branch is made, nothing is pushed.
+        try:
+            req = dict(req, code=read_only_context(req, arch, call, name))
+        except (CallError, BudgetExceeded) as e:
+            return fail_from(e, None, arch, name)
 
     try:
         draft, secs = call(arch, p_draft(req), "drafting")
@@ -618,6 +636,24 @@ def p_revise_repo(req, explanation, diff_text, bundle, said, issues, final=False
     if final:
         parts.append("This is the final version the user will get; there is no further review.")
     return "\n\n".join(parts)
+
+
+def read_only_context(req, arch, call, name):
+    repo = req["repo"]
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        return "(The project's code isn't on the phone. Connect the repo again.)"
+    docs, tree = R.docs(repo), R.tree(repo)
+    raw, secs = call(arch, p_scout(req, docs, tree), "reading the project")
+    try:
+        wanted, said = R.parse_file_list(raw)
+    except ValueError:
+        wanted, said = [], ""
+    limit = min(room(REG[m]) for m in REG if m in ENABLED) if ENABLED else 60_000  # critics read it too
+    bundle, used = R.file_bundle(repo, wanted, limit)
+    emit(event="message", agent=arch, name=name(arch), role="architect", kind="scout", version=0,
+         text=said or f"I'll read {len(used)} files.", files=used, seconds=round(secs, 1))
+    return (R.git_summary(repo) + "\n\nProject docs:\n" + (docs or "(none)") + "\n\nFiles:\n" + tree
+            + "\n\nContents of the files read:\n" + (bundle or "(none)"))
 
 
 def run_repo(req, arch, critics, limits, budget, call, name):

@@ -806,6 +806,12 @@ public class HomeActivity extends Activity implements Council.Listener {
         }
         JSONObject repo = f.optJSONObject("repo");
         if (repo != null) b.addView(gap(codeChangeBlock(f, repo), 14, 0));
+        if (f.optBoolean("code_read_only") && !answer.isEmpty()) {
+            TextView note = sans("Read-only: the council looked at your code and changed nothing.", 12, MUTED, Theme.sans());
+            b.addView(gap(note, 12, 0));
+            TextView make = pill("Make these changes", false, v -> confirmChanges(f));
+            b.addView(gap(make, 10, 0));
+        }
         LinearLayout actions = row();
         actions.setPadding(0, dp(14), 0, 0);
         if (!answer.isEmpty() && repo == null) {
@@ -874,8 +880,8 @@ public class HomeActivity extends Activity implements Council.Listener {
         String pid = p.optString("id");
         if (p.optString("repo").isEmpty()) {
             c.addView(sans("Code", 12, MUTED, Theme.sansMedium()));
-            c.addView(gap(sans("Connect a GitHub repo and the council can read your code and propose changes. "
-                    + "Nothing is pushed without your OK.", 14, SOFT, Theme.sans()), 6, 12));
+            c.addView(gap(sans("Connect a GitHub repo and the council can read your code and advise. It changes "
+                    + "code only when you tap Make these changes and confirm.", 14, SOFT, Theme.sans()), 6, 12));
             c.addView(pill("Connect a GitHub repo", false, v -> connectRepo(pid)));
             return c;
         }
@@ -887,7 +893,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout t = column();
         t.setPadding(dp(12), 0, 0, 0);
         t.addView(sans(p.optString("repo"), 15, TEXT, Theme.sansMedium()));
-        t.addView(gap(sans("Branch " + p.optString("branch", "main") + "  \u00B7  the council can read and change it",
+        t.addView(gap(sans("Branch " + p.optString("branch", "main") + "  \u00B7  read-only; changes only when you approve",
                 12.5f, MUTED, Theme.sans()), 2, 0));
         r.addView(t, weight());
         c.addView(r);
@@ -1023,6 +1029,26 @@ public class HomeActivity extends Activity implements Council.Listener {
                 12, pushed ? GREEN : MUTED, Theme.sans());
         box.addView(gap(st, 8, 0));
         return box;
+    }
+
+    /** Code is only ever changed after this question, asked every time. */
+    private void confirmChanges(JSONObject f) {
+        JSONObject p = store.projectOfChat(chatId);
+        if (p == null || p.optString("repoPath").isEmpty()) { toast("This project has no repo connected."); return; }
+        if (council.isRunning(chatId)) { toast("Wait for the council to finish."); return; }
+        dialog().setTitle("Let the council change the code?")
+                .setMessage("The architect writes the changes from this answer, the critics review the diff, and "
+                        + "everything stays on a new branch on your phone. Your main branch isn't touched, and "
+                        + "nothing goes to GitHub until you tap Push and confirm.")
+                .setPositiveButton("Make the changes", (d, w) -> {
+                    String q = f.optString("question");
+                    String task = "Make the code changes recommended in the council's answer below"
+                            + (q.isEmpty() ? "" : ", for the user's request: \"" + q + "\"")
+                            + ".\n\nThe council's answer:\n" + f.optString("final");
+                    council.ask(chatId, "Make these changes", store.setting("mode", "standard"), null, true, task);
+                    renderMessages(true);
+                })
+                .setNegativeButton("Not now", null).show();
     }
 
     private void pushChange(JSONObject f, JSONObject repo) {

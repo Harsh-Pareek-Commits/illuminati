@@ -57,3 +57,4 @@ Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle
 - v0.9.0: repo mode (`backend/illuminati/repo.py`, engine `run_repo`), GitHub CLI as registry `kind: tool`, usage events. Not yet tested on phone: gh sign-in flow, clone of NIFTY Desk, real model edit quality, whether each CLI reports usage/limits.
 - v0.9.1: usage readers and gh sign-in fix. Unverified on phone: Claude /usage screen scrape (layout may differ), `agy usage --json` schema (falls back to its text rows), Codex app-server on 0.179.
 - Antigravity terms: headless `agy -p` called as a tool from another harness is allowed; using its credentials directly or as a raw model proxy for an external agent loop is not. Illuminati only runs the unmodified CLI.
+- v0.10.0: repo read-only by default (engine `read_only_context`, prompts carry `code`), change runs only after per-request confirmation (`allow_changes`).

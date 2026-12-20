@@ -73,8 +73,16 @@ final class Council {
 
     void ask(String chatId, String text, String mode) { ask(chatId, text, mode, null); }
 
-    /** direct: model ids the user @mentioned (only they reply, no debate); null for the full council. */
-    void ask(String chatId, String text, String mode, List<String> direct) {
+    void ask(String chatId, String text, String mode, List<String> direct) { ask(chatId, text, mode, direct, false, null); }
+
+    private final Map<String, JSONObject> runInfo = new ConcurrentHashMap<>();  // chat -> facts for its final message
+
+    /**
+     * direct: model ids the user @mentioned (only they reply, no debate); null for the full council.
+     * allowChanges: only after the user tapped "Make these changes" and confirmed; otherwise code is read-only.
+     * task: what the engine is asked (defaults to the text shown in the chat).
+     */
+    void ask(String chatId, String text, String mode, List<String> direct, boolean allowChanges, String task) {
         if (isRunning(chatId)) return;
         Store st = Store.get(app);
         String context = st.lastFinal(chatId);
@@ -84,7 +92,7 @@ final class Council {
         st.addMessage(chatId, user);
         JSONObject proj = st.projectOfChat(chatId);
         JSONObject req = new JSONObject();
-        Store.set(req, "task", text);
+        Store.set(req, "task", task != null ? task : text);
         Store.set(req, "instructions", proj == null ? "" : proj.optString("instructions"));
         Store.set(req, "context", context);
         Store.set(req, "mode", mode);
@@ -124,6 +132,13 @@ final class Council {
             }
             Store.set(req, "repo", proj.optString("repoPath"));
             Store.set(req, "run_id", Long.toString(System.currentTimeMillis(), 36));
+            Store.set(req, "allow_changes", allowChanges);
+            JSONObject info = new JSONObject();
+            Store.set(info, "code_read_only", !allowChanges);
+            Store.set(info, "question", text);
+            runInfo.put(chatId, info);
+        } else {
+            runInfo.remove(chatId);
         }
         status.put(chatId, "Starting the council…");
         notifyChange(chatId);
@@ -209,6 +224,11 @@ final class Council {
                 Store.set(f, "summary", ev.optString("summary"));
                 Store.set(f, "resolved", ev.optBoolean("resolved"));
                 if (ev.optJSONObject("repo") != null) Store.set(f, "repo", ev.optJSONObject("repo"));
+                JSONObject info = runInfo.remove(chatId);
+                if (info != null) {
+                    Store.set(f, "code_read_only", info.optBoolean("code_read_only"));
+                    Store.set(f, "question", info.optString("question"));
+                }
                 st.addMessage(chatId, f);
                 notifyChange(chatId);
                 return true;
