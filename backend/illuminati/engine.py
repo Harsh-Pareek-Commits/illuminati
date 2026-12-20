@@ -12,6 +12,7 @@ Only models whose safety tests passed (~/.illuminati/capabilities.json "enabled"
 Token saving: critics see the request and the current draft only (plus their own open issues),
 never the whole conversation; the architect gets the draft and the open issues only.
 """
+import difflib
 import json
 import os
 import re
@@ -181,8 +182,10 @@ def fit_arg(prompt, limit=ARG_MAX_BYTES):
     return b[:head].decode("utf-8", "ignore") + note + b[-tail:].decode("utf-8", "ignore")
 
 
-def argv_and_input(entry, prompt):
+def argv_and_input(entry, prompt, effort=None):
     argv = list(entry["command"])
+    extra = (entry.get("effort_args") or {}).get(effort) or []
+    argv[1:1] = list(extra)  # effort flags go right after the program, as in agents/cli.py
     if entry.get("prompt_via") == "stdin":
         return [a for a in argv if a != "{prompt}"], prompt
     prompt = fit_arg(prompt)
@@ -194,8 +197,11 @@ def room(entry):
     return 300_000 if entry.get("prompt_via") == "stdin" else 60_000
 
 
-def call_model(entry, prompt):
-    argv, stdin_text = argv_and_input(entry, prompt)
+READ_FILES_MAX = 60_000  # code read for an answer in words (read-only mode, @mentions); about 15k tokens
+
+
+def call_model(entry, prompt, effort=None):
+    argv, stdin_text = argv_and_input(entry, prompt, effort)
     work = tempfile.mkdtemp(prefix="council-")  # empty folder: nothing to read or change
     t0 = time.time()
     try:
@@ -291,41 +297,93 @@ def split_reply(text):
 
 # ---------- prompts ----------
 
-def history_text(req, items=8, each=1500):
-    return "\n".join(f"{h.get('who', '?')}: {str(h.get('text', ''))[:each]}" for h in (req.get("history") or [])[-items:])
+CONTEXT_MAX = 6000  # characters of the earlier result given to the architect's draft
+
+
+def history_text(req, items=6, each=1000, with_context=False):
+    """The last messages of the chat, cut short. with_context: the prompt also carries the earlier result
+    (`context`) in full, so a history entry that is the start of it is replaced by a pointer, not sent twice."""
+    ctx = str(req.get("context") or "") if with_context else ""
+    rows = []
+    for h in (req.get("history") or [])[-items:]:
+        text = str(h.get("text", ""))
+        if ctx and len(ctx) <= CONTEXT_MAX and len(text) > 200 and ctx.startswith(text[:200]):
+            text = "(the earlier result, given in full above)"
+        rows.append(f"{h.get('who', '?')}: {text[:each]}")
+    return "\n".join(rows)
+
+
+BRIEF = ("Be concise: lead with the answer, don't restate the request or quote code back, no filler or "
+         "closing summary. Use only the length the request needs.")
+
+
+def code_for(req, part):
+    """Repo material for one prompt. `code` is a dict from read_only_context (or a plain string):
+    'full' (summary, docs, files read) for the architect's draft, 'files' (summary + files read) for revisions and
+    first-round reviews, 'none' for later review rounds, which only check whether earlier points are handled."""
+    code = req.get("code")
+    if not code or part == "none":
+        return ""
+    if isinstance(code, str):
+        return code
+    if part == "full":
+        return code["summary"] + "\n\nProject docs:\n" + (code["docs"] or "(none)") \
+            + "\n\nContents of the files read:\n" + (code["files"] or "(none)")
+    return code["summary"] + "\n\nContents of the files read:\n" + (code["files"] or "(none)")
+
+
+READ_ONLY = ("The user's project code (read-only: give advice in words, with file and function names; "
+             "don't write edit blocks or patches, the user doesn't want code changes):\n")
+
+
+def answer_diff(old, new):
+    """Unified diff of two answer versions, or None when it wouldn't be clearly shorter than the new answer."""
+    if not old:
+        return None
+    d = "\n".join(difflib.unified_diff(old.splitlines(), new.splitlines(), "earlier version", "new version",
+                                        n=2, lineterm=""))
+    return d if d and len(d) < len(new) // 2 else None
 
 
 def p_draft(req):
     parts = ["You are the architect in a council of AI models. Other models will review your answer.",
-             "Write the complete, concrete answer to the request. Use Markdown. No preamble."]
+             "Write the complete, concrete answer to the request. Use Markdown. No preamble. " + BRIEF]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
     if req.get("context"):
-        parts.append("Earlier result in this chat (for context):\n" + req["context"][-6000:])
+        parts.append("Earlier result in this chat (for context):\n" + req["context"][-CONTEXT_MAX:])
     if req.get("code"):
-        parts.append("The user's project code (read-only: give advice in words, with file and function names; "
-                     "don't write edit blocks or patches, the user doesn't want code changes):\n" + req["code"])
+        parts.append(READ_ONLY + code_for(req, "full"))
     if req.get("history"):
         parts.append("Recent conversation in this chat (the user's message may refer back to it; if it does, "
-                     "answer what they meant):\n" + history_text(req))
+                     "answer what they meant):\n" + history_text(req, with_context=True))
     parts.append("Request:\n" + req["task"])
     return "\n\n".join(parts)
 
 
-def p_review(req, draft, version, open_issues, arch_name, me, others_said, stage="first"):
+def p_review(req, draft, version, open_issues, arch_name, me, others_said, stage="first", seen=None):
+    """seen: the version this critic reviewed last round. When given and the change is small, the critic gets
+    only the diff, not the whole answer again."""
     parts = [f"You are {me}, a critic in a small council of AI models working together for a user. "
              f"{arch_name} wrote the answer below. Review it like a thoughtful colleague in a meeting.",
              "Raise only real problems: mistakes, unsafe advice, missed requirements, clearly better options. "
              "Say what is good too."]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
-    if req.get("code"):
-        parts.append("The user's project code (read-only: give advice in words, with file and function names; "
-                     "don't write edit blocks or patches, the user doesn't want code changes):\n" + req["code"])
-    if req.get("history"):
+    code = code_for(req, "files" if stage == "first" else "none")
+    if code:
+        parts.append(READ_ONLY + code)
+    elif req.get("code"):
+        parts.append("You checked this answer against the project's code last round; now judge the changes.")
+    if req.get("history") and stage == "first":
         parts.append("Recent conversation (for what the user means):\n" + history_text(req, items=4, each=600))
     parts.append("Request:\n" + req["task"])
-    parts.append(f"Answer (version {version}):\n" + draft)
+    diff = answer_diff(seen, draft) if stage != "first" else None
+    if diff:
+        parts.append(f"The answer changed from the version you reviewed to version {version}. Only the changed "
+                     "lines are shown (unified diff; lines starting with - were removed, + added):\n" + diff)
+    else:
+        parts.append(f"Answer (version {version}):\n" + draft)
     if open_issues:
         parts.append("Points you raised last round; check whether each is now handled:\n"
                      + "\n".join(f"- {i['problem']}" for i in open_issues))
@@ -346,8 +404,8 @@ def p_review(req, draft, version, open_issues, arch_name, me, others_said, stage
         f'"message" is what you say out loud to {arch_name}: 2 to 5 natural sentences in first person, '
         f'addressing {arch_name} by name, like "I agree with..., but I disagree with... because...". '
         'Never mention severities, labels, IDs or JSON in the message.\n'
-        '"issues" is for the record: P1 = wrong or unsafe, P2 = important gap, P3 = minor; at most 5. '
-        'Approve when there is no P1 or P2 issue.')
+        '"issues" is for the record: P1 = wrong or unsafe, P2 = important gap, P3 = minor; at most 5, each '
+        '"problem" and "fix" one short sentence. Approve when there is no P1 or P2 issue.')
     return "\n\n".join(parts)
 
 
@@ -360,12 +418,11 @@ def p_revise(req, draft, said, issues, final=False):
              "1) What you say out loud to the critics: 2 to 5 natural sentences in first person, addressing them "
              "by name, like \"Good catch, Codex, I moved... I'm keeping... because...\". No labels or IDs.\n"
              f"2) A line containing only {ANSWER_MARK}\n"
-             "3) The COMPLETE revised answer in Markdown, with no preamble."]
+             "3) The COMPLETE revised answer in Markdown, with no preamble. " + BRIEF]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
     if req.get("code"):
-        parts.append("The user's project code (read-only: give advice in words, with file and function names; "
-                     "don't write edit blocks or patches, the user doesn't want code changes):\n" + req["code"])
+        parts.append(READ_ONLY + code_for(req, "files"))
     parts.append("Request:\n" + req["task"])
     parts.append("Your current answer:\n" + draft)
     parts.append("What the critics said:\n" + said)
@@ -397,11 +454,11 @@ def run(req):
     name = lambda mid: reg[mid]["name"]
     emit(event="roles", architect=arch, critics=critics, mode=mode.value)
 
-    def call(mid, prompt, what):
+    def call(mid, prompt, what, effort=None):
         budget.charge_call()
         emit(event="thinking", agent=mid, name=name(mid), what=what)
         try:
-            return call_model(reg[mid], prompt)
+            return call_model(reg[mid], prompt, effort)
         finally:
             emit(event="usage", agent=mid, **LAST_USAGE)  # one per call, even a failed one
 
@@ -428,6 +485,7 @@ def run(req):
         return finish(RunState.PARTIAL_REVIEW, draft, "No critic is enabled, so this answer wasn't reviewed.")
 
     open_by = {c: [] for c in critics}
+    seen = {c: None for c in critics}  # the answer each critic reviewed last
     failed_critics = set()
     for rnd in range(1, limits.max_rounds + 1):
         round_issues, said = [], []
@@ -436,10 +494,11 @@ def run(req):
                 continue
             review = None
             stage = "final" if rnd == limits.max_rounds else "first" if rnd == 1 else "later"
-            prompt = p_review(req, draft, version, open_by[c], name(arch), name(c), "\n".join(said), stage)
+            prompt = p_review(req, draft, version, open_by[c], name(arch), name(c), "\n".join(said), stage, seen[c])
             for attempt in range(2):
                 try:
-                    text, secs = call(c, prompt, f"reading version {version}")
+                    # Follow-up rounds only check earlier points, so they think less (where the CLI supports it).
+                    text, secs = call(c, prompt, f"reading version {version}", None if stage == "first" else "low")
                     review = parse_review(text)
                     break
                 except ValueError as e:
@@ -460,6 +519,7 @@ def run(req):
                 emit(event="note", text=f"{name(c)} couldn't give a valid review and was left out.")
                 continue
             open_by[c] = [i for i in review["issues"] if i["severity"] in ("P1", "P2")]
+            seen[c] = draft
             round_issues += [dict(i, by=name(c)) for i in review["issues"]]
             if review["message"]:
                 said.append(f"{name(c)}: {review['message']}")
@@ -512,7 +572,8 @@ def p_direct(req, me, others, history, said_now, code=None, files=None):
         parts.append("Project instructions:\n" + req["instructions"])
     if code:
         parts.append("This chat belongs to a software project whose git repo is on the user's phone. You can't "
-                     "run commands, but you are given its state, docs and file list here:\n" + code)
+                     "run commands, but you are given its state" + ("" if files else ", docs and file list")
+                     + " here:\n" + code)
         if files:
             parts.append("Files you asked to read:\n" + files)
         else:
@@ -537,11 +598,12 @@ def run_direct(req, reg, enabled, call, name):
     if not ids:
         return finish(RunState.FAILED, None, "None of the mentioned models can reply right now.")
     history = history_text(req)
-    code = None
+    code = summary = None
     repo = req.get("repo")
     if repo and os.path.isdir(os.path.join(repo, ".git")):
         try:
-            code = R.git_summary(repo) + "\n\nProject docs:\n" + (R.docs(repo) or "(none)") + \
+            summary = R.git_summary(repo)
+            code = summary + "\n\nProject docs:\n" + (R.docs(repo) or "(none)") + \
                 "\n\nFiles in the repo:\n" + R.tree(repo)
         except RuntimeError as e:
             code = f"(The repo at {repo} couldn't be read: {e})"
@@ -553,9 +615,10 @@ def run_direct(req, reg, enabled, call, name):
             text, secs = call(mid, prompt, "replying")
             wanted = R.parse_read_request(text) if code else []
             if wanted:  # read-only: the app reads the files and asks once more
-                bundle, used = R.file_bundle(repo, wanted, room(reg[mid]))
+                # The second call carries the files it asked for, not the docs and file list again.
+                bundle, used = R.file_bundle(repo, wanted, min(room(reg[mid]), READ_FILES_MAX))
                 emit(event="note", text=f"{name(mid)} is reading " + (", ".join(used) or "the files it asked for") + ".")
-                text, secs = call(mid, p_direct(req, name(mid), others, history, "\n".join(said), code,
+                text, secs = call(mid, p_direct(req, name(mid), others, history, "\n".join(said), summary or code,
                                                 bundle or "(none of those files exist)"), "reading files")
         except (CallError, BudgetExceeded) as e:
             if len(ids) == 1:
@@ -655,17 +718,17 @@ def read_only_context(req, arch, call, name):
     if not os.path.isdir(os.path.join(repo, ".git")):
         return "(The project's code isn't on the phone. Connect the repo again.)"
     docs, tree = R.docs(repo), R.tree(repo)
-    raw, secs = call(arch, p_scout(req, docs, tree), "reading the project")
+    raw, secs = call(arch, p_scout(req, docs, tree), "reading the project", "low")  # picking files needs little thought
     try:
         wanted, said = R.parse_file_list(raw)
     except ValueError:
         wanted, said = [], ""
-    limit = min(room(REG[m]) for m in REG if m in ENABLED) if ENABLED else 60_000  # critics read it too
+    limit = min([room(REG[m]) for m in REG if m in ENABLED] + [READ_FILES_MAX])  # critics read it too
     bundle, used = R.file_bundle(repo, wanted, limit)
     emit(event="message", agent=arch, name=name(arch), role="architect", kind="scout", version=0,
          text=said or f"I'll read {len(used)} files.", files=used, seconds=round(secs, 1))
-    return (R.git_summary(repo) + "\n\nProject docs:\n" + (docs or "(none)") + "\n\nFiles:\n" + tree
-            + "\n\nContents of the files read:\n" + (bundle or "(none)"))
+    # The file list was only for picking files, so it isn't sent again. See code_for() for who gets what.
+    return {"summary": R.git_summary(repo), "docs": docs, "files": bundle}
 
 
 def run_repo(req, arch, critics, limits, budget, call, name):
@@ -709,7 +772,7 @@ def run_repo(req, arch, critics, limits, budget, call, name):
         return st
 
     try:
-        raw, secs = call(arch, p_scout(req, docs, tree), "reading the project")
+        raw, secs = call(arch, p_scout(req, docs, tree), "reading the project", "low")
         try:
             wanted, said = R.parse_file_list(raw)
         except ValueError:

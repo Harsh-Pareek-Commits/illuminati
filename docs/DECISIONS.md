@@ -4,6 +4,9 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-20 | Who gets the code: draft = summary + docs + files; revisions and first reviews = summary + files; later reviews = none, with a diff of the answer when it's under half its size | Code was resent in full to every critic call (~24k tokens each); later rounds only check earlier points |
+| 2026-12-20 | Engine applies registry `effort_args` "low" to scouting and follow-up reviews | Those calls need little reasoning; Codex reasoning tokens count against its plan |
+| 2026-12-20 | Read-only and @mention code reads capped at 60,000 characters (`READ_FILES_MAX`) | The 300,000 stdin room meant ~75k tokens for one answer in words |
 | 2026-12-19 | Claude installed from its native platform package straight to `/usr/local/bin/claude`, not via its npm wrapper | The wrapper hard-links the binary; faked hard links under proot broke on reinstall |
 | 2026-12-19 | `VERSION` + `CHANGELOG.md`; versionName `x.y.z (build N)`; APK `illuminati-spike-x.y.z-bN.apk` | User asked for app versioning |
 | 2026-12-19 | `NPM_CONFIG_PREFIX=/usr` set in the runtime's shell profile | npm reinstalled Claude without a `claude` command on PATH; a CLI must not be able to move npm's global prefix |

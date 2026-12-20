@@ -3,6 +3,24 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.11.1 — 2026-12-20
+
+- **The council uses far fewer tokens, mostly on Codex and Gemini.** Measured with recorded runs on a code
+  project (standard mode, critics objecting until the last round): about 54% fewer input tokens per run, and
+  about 74% fewer for the two critics; about 40% fewer in a chat without code. An @mention that reads files
+  uses about 70% fewer.
+  - The project's code goes to each critic once (first review), as just the files read: no docs, no file list.
+    Follow-up rounds only check earlier points, so they get no code again.
+  - In follow-up rounds a critic gets only the lines of the answer that changed since it last read it, when
+    that is clearly shorter than the whole answer.
+  - The file list is used only to pick files, then dropped. An @mention that asks to read files gets them in a
+    second call without the docs and file list again, and reads up to 60,000 characters of code (was 300,000).
+  - The earlier answer is no longer sent twice (as context and in the chat history); history is 6 messages.
+  - Picking files and follow-up reviews run at low reasoning effort where the CLI supports it (Codex).
+  - Answers and revisions are asked to be concise; each review point is one sentence.
+- Nothing is skipped: every review round still runs, and the safety rules are unchanged. The auto-sync from
+  0.11.0 adds nothing to prompts (it's only git).
+
 ## 0.11.0 — 2026-12-20
 
 - **New look, and a true black theme.** Every screen is redesigned: home (council members with their roles,

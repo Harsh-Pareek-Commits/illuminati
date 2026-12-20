@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-20, v0.11.0: redesign + black theme; repos auto-sync (2 min while open, and before every chat).
+**Last update:** 2026-12-20, v0.11.1: council token use cut (critics get code once, diffs in later rounds, no duplicate context).
 
 ## Done
 
@@ -59,3 +59,4 @@ Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle
 - Antigravity terms: headless `agy -p` called as a tool from another harness is allowed; using its credentials directly or as a raw model proxy for an external agent loop is not. Illuminati only runs the unmodified CLI.
 - v0.10.0: repo read-only by default (engine `read_only_context`, prompts carry `code`), change runs only after per-request confirmation (`allow_changes`).
 - v0.11.0: redesigned UI (Black default, Warm option), auto-sync replaces Pull latest. Not yet seen on the phone: the new screens (no emulator here; compiled against android-all only), sync timing and battery with a real repo.
+- v0.11.1: token trim (see CHANGELOG). Measured with recorded runs only (`tests/test_engine.py` token tests); real per-call counts show in each model's usage. Not yet checked on the phone: Codex accepting `-c model_reasoning_effort="low"` before `exec` (if it errors, that review is left out and the run says so).

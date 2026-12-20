@@ -1,6 +1,7 @@
 #!/bin/bash
 # Fake council member. Last argument is the prompt. Behaviour from $FAKE_<id> (approve|reject_once|garbage|fail).
 id=$1; p="${@: -1}"; mode_var="FAKE_$id"; mode="${!mode_var:-approve}"
+[ -n "$FAKE_LOG" ] && printf '%s\n<<<END>>>\n' "$p" >> "$FAKE_LOG"
 state="$HOME/.fake_$id"
 if [[ "$p" == *"addressed you directly with an @mention"* && "$p" == *"git repo is on the user"* ]]; then
   if [[ "$p" == *"Files you asked to read"* ]]; then echo '{"result": "Strikes.kt sets the step to 50; remote is origin."}'
