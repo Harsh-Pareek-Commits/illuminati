@@ -4,6 +4,7 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-20 | Council rules go to every model ahead of the project instructions; a model's role goes only to that model, capped (2,000 and 400 characters) | Harsh wanted roles and rules in Settings; one model's role is noise to the others, and caps keep tokens bounded |
 | 2026-12-20 | Free API keys (no billing on file) count as zero spend; registry `cost: free`. Paid keys (`api_key`) stay refused | Harsh asked for free models; the rule is about spending money, and a free tier with no card can't charge |
 | 2026-12-20 | Free-key models don't see repo code unless allowed per model (`shares_prompts`, `code_ok`) | Free tiers may use prompts to improve products; his repos are private |
 | 2026-12-20 | Free keys go through our own stdlib client (`freeapi.py`), no provider CLI | Text in, text out: no tools to escape, nothing to install, one code path for every OpenAI-compatible API |

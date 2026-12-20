@@ -3,6 +3,17 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.16.0 — 2026-12-20
+
+- **Council roles in Settings.** Pick the **architect** (drafts and revises the answer) and tick the
+  **critics** (none ticked = every other council model reviews). Give each model a role, in your words or from
+  ideas like Skeptic, Pragmatist, Security, Cost and limits, Plain words; only that model sees its role.
+- **Rules for every answer:** your own lines, plus one-tap ideas ("Start with a one-line answer", "State your
+  assumptions", "Prefer the simplest solution"...). Every model gets them in every chat, ahead of the project's
+  instructions.
+- **Usage, folded.** Each model shows one small line for its nearest limit (5-hour or daily). Tap the card to
+  open the dropdown with every limit (weekly and others), the provider's notes and the tool's own text.
+
 ## 0.15.1 — 2026-12-20
 
 - **Switching sign-ins just works.** Tapping another model's sign-in while one is open stops the open one and

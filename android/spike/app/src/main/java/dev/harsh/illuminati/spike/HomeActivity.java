@@ -464,41 +464,111 @@ public class HomeActivity extends Activity implements Council.Listener {
 
             JSONArray limits = p.optJSONArray("limits");
             JSONArray lines = p.optJSONArray("lines");
-            int shown = 0;
+            JSONArray notes = p.optJSONArray("notes");
+            List<JSONObject> rows = new ArrayList<>();  // limits with a % left, nearest window first (usage.py sorts)
             for (int i = 0; limits != null && i < limits.length(); i++) {
                 JSONObject l = limits.optJSONObject(i);
-                int left = l.optInt("left", -1);
-                if (left < 0) continue;
-                c.addView(gap(limitRow(left, l.optString("name"), l.opt("resets_at"), l.optString("detail")), shown == 0 ? 18 : 16, 0));
-                shown++;
+                if (l != null && l.optInt("left", -1) >= 0) rows.add(l);
             }
-            if (shown > 0) {
+            boolean hasNotes = notes != null && notes.length() > 0;
+            boolean hasLines = lines != null && lines.length() > 0;
+            boolean more = rows.size() > 1 || (!rows.isEmpty() && (hasNotes || hasLines)) || (rows.isEmpty() && hasNotes && hasLines);
+            boolean open = more && openUsage.contains(id);
+            if (more) {  // dropdown: the summary stays one line; the rest opens under it
+                View chev = Theme.icon(this, Icons.Kind.DOWN, SOFT);
+                chev.setRotation(open ? 180 : 0);
+                chev.setContentDescription(open ? "Hide details" : "Show all limits");
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(dp(22), dp(22));
+                cl.leftMargin = dp(8);
+                top.addView(chev, cl);
+                c.setClickable(true);
+                c.setOnClickListener(v -> {
+                    if (!openUsage.remove(id)) openUsage.add(id);
+                    show(false);
+                });
+            }
+
+            if (!rows.isEmpty()) {
+                JSONObject first = rows.get(0);
+                if (!open) {
+                    c.addView(gap(limitLine(first.optInt("left"), first.optString("name"), first.opt("resets_at"),
+                            first.optString("detail")), 14, 0));
+                } else {
+                    for (int i = 0; i < rows.size(); i++) {
+                        JSONObject l = rows.get(i);
+                        c.addView(gap(limitRow(l.optInt("left"), l.optString("name"), l.opt("resets_at"), l.optString("detail")),
+                                i == 0 ? 18 : 16, 0));
+                    }
+                }
                 c.setPadding(dp(18), dp(16), dp(18), dp(18));
-            } else if (p.optJSONArray("notes") != null && p.optJSONArray("notes").length() > 0) {
-                // free-key models: the notes below say what's known; no raw text box
-            } else if (lines != null && lines.length() > 0) {
-                StringBuilder b = new StringBuilder();
-                for (int i = 0; i < lines.length(); i++) b.append(i == 0 ? "" : "\n").append(lines.optString(i));
-                TextView t = sans(b.toString(), 12, SOFT, Theme.sans());
-                t.setTypeface(Typeface.MONOSPACE);
-                t.setPadding(dp(12), dp(10), dp(12), dp(10));
-                t.setBackground(Theme.rounded(this, BG, HAIR, 12));
-                c.addView(gap(t, 14, 0));
+            } else if (hasNotes) {
+                c.addView(gap(sans(notes.optString(0), 12.5f, MUTED, Theme.sans()), 12, 0));
+            } else if (hasLines) {
+                c.addView(gap(linesBox(lines, open ? 14 : 3), 14, 0));
             } else {
                 String msg = !p.optString("error").isEmpty() && !p.isNull("error") ? "Couldn't read limits: " + p.optString("error")
                         : p.length() == 0 ? (busy ? "Checking\u2026" : "Tap Refresh to check plan and limits")
                         : "No limits reported by " + nice(id);
                 c.addView(gap(sans(msg, 12.5f, MUTED, Theme.sans()), 12, 0));
             }
-            JSONArray notes = p.optJSONArray("notes");
-            for (int i = 0; notes != null && i < notes.length(); i++)
-                c.addView(gap(sans(notes.optString(i), 12.5f, MUTED, Theme.sans()), i == 0 ? 14 : 4, 0));
+            if (open) {
+                for (int i = rows.isEmpty() ? 1 : 0; hasNotes && i < notes.length(); i++)
+                    c.addView(gap(sans(notes.optString(i), 12.5f, MUTED, Theme.sans()), i == 0 ? 14 : 4, 0));
+                if (hasLines && !rows.isEmpty()) c.addView(gap(linesBox(lines, 14), 14, 0));
+            }
             box.addView(gap(c, n == 0 ? 0 : 10, 0));
         }
         if (!busy && (at == 0 || System.currentTimeMillis() - at > 10 * 60_000)) {
             council.refreshPlans(ids, this::plansRefreshed);  // stale: check once now (never more than every 10 min)
         }
         return box;
+    }
+
+    /** Models whose usage dropdown is open (kept while the app is open). */
+    private final java.util.Set<String> openUsage = new java.util.HashSet<>();
+
+    /** The closed dropdown: one limit as a single small line (name, % left, a thin bar, reset time). */
+    private View limitLine(int leftPercent, String name, Object resetsAt, String detail) {
+        int col = leftPercent < 15 ? RED : leftPercent < 40 ? ORANGE : GREEN;
+        LinearLayout v = column();
+        LinearLayout top = row();
+        TextView n = sans(name.isEmpty() ? "Limit" : name, 13, SOFT, Theme.sansMedium());
+        n.setSingleLine(true);
+        n.setEllipsize(TextUtils.TruncateAt.END);
+        top.addView(n, weight());
+        top.addView(sans(leftPercent + "% left", 13, col, Theme.sansBold()));
+        v.addView(top);
+        LinearLayout track = new LinearLayout(this);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setBackground(Theme.rounded(this, SURFACE2, 0, 2));
+        if (leftPercent > 0) {
+            View fill = new View(this);
+            fill.setBackground(Theme.rounded(this, col, 0, 2));
+            track.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, leftPercent));
+        }
+        if (leftPercent < 100) track.addView(new View(this), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 100 - leftPercent));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
+        tp.topMargin = dp(6);
+        v.addView(track, tp);
+        String when = resetLine(resetsAt, detail);
+        if (!when.isEmpty()) {
+            TextView w = sans(when, 11.5f, MUTED, Theme.sans());
+            w.setSingleLine(true);
+            w.setEllipsize(TextUtils.TruncateAt.END);
+            v.addView(gap(w, 4, 0));
+        }
+        return v;
+    }
+
+    /** A tool's own text rows (when they couldn't be read as limits), up to maxLines. */
+    private View linesBox(JSONArray lines, int maxLines) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < lines.length() && i < maxLines; i++) b.append(i == 0 ? "" : "\n").append(lines.optString(i));
+        TextView t = sans(b.toString(), 12, SOFT, Theme.sans());
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setPadding(dp(12), dp(10), dp(12), dp(10));
+        t.setBackground(Theme.rounded(this, BG, HAIR, 12));
+        return t;
     }
 
     /**

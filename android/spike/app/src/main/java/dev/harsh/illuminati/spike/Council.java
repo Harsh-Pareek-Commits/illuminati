@@ -139,6 +139,16 @@ final class Council {
         Store.set(req, "context", context);
         Store.set(req, "mode", mode);
         Store.set(req, "architect", st.setting("architect", "claude"));
+        // Settings -> Council roles: picked critics (none = all others), each model's role, rules for everyone
+        org.json.JSONArray critics = new org.json.JSONArray();
+        for (String c : st.setting("critics", "").split(",")) if (!c.trim().isEmpty()) critics.put(c.trim());
+        if (critics.length() > 0) Store.set(req, "critics", critics);
+        String rules = st.setting("councilRules", "").trim();
+        if (!rules.isEmpty()) Store.set(req, "rules", rules);
+        try {
+            JSONObject roles = new JSONObject(st.setting("roles", "{}"));
+            if (roles.length() > 0) Store.set(req, "roles", roles);
+        } catch (Exception ignored) { }
         Store.set(req, "history", history(st, chatId));
         if (direct != null) {
             Store.set(req, "direct", new org.json.JSONArray(direct));

@@ -156,6 +156,7 @@ public class MainActivity extends Activity {
 
         page.addView(sectionLabel("MODELS"));
         page.addView(buildModelsCard());
+        page.addView(buildRolesCard());
         page.addView(buildSignInCard());
         page.addView(buildSafetyCard());
         page.addView(sectionLabel("TOOLS"));
@@ -321,6 +322,218 @@ public class MainActivity extends Activity {
                                 recreate();
                             }).setNegativeButton("Cancel", null).show();
                 }).show();
+    }
+
+    // ---------- council roles: who leads, who reviews, how each acts, rules for all ----------
+
+    static final String[][] ROLE_IDEAS = {
+            {"Skeptic", "Look for what could go wrong: risks, wrong assumptions, missing cases."},
+            {"Pragmatist", "Push for the simplest thing that works; cut anything not needed now."},
+            {"Security", "Check for security, privacy and safety problems first."},
+            {"Cost and limits", "Watch cost, quotas, performance and battery."},
+            {"Plain words", "Make the answer clear for a busy reader: short, concrete, no jargon."},
+    };
+    static final String[] RULE_IDEAS = {
+            "Start with a one-line answer, then the details.",
+            "State your assumptions and say when you're not sure.",
+            "Prefer the simplest solution that works.",
+            "Give concrete steps, numbers and examples.",
+            "Disagree openly when you think an answer is wrong.",
+            "Keep answers under 300 words unless I ask for more.",
+    };
+
+    private List<Models.Model> councilModels() {
+        List<Models.Model> out = new java.util.ArrayList<>();
+        for (Models.Model m : models) if (!"tool".equals(m.kind) && m.council) out.add(m);
+        return out;
+    }
+
+    private String nameOf(String id) {
+        for (Models.Model m : models) if (m.id.equals(id)) return m.name;
+        return id;
+    }
+
+    private LinearLayout buildRolesCard() {
+        Store st = Store.get(this);
+        LinearLayout c = card();
+        c.addView(text("Council roles", 16, TEXT, true));
+        TextView note = text("Who leads, who reviews, and how each model should act. Only models in the council "
+                + "and past their safety tests take part.", 13, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(4));
+        c.addView(note);
+        List<Models.Model> on = councilModels();
+        if (on.isEmpty()) {
+            c.addView(text("No models are in the council yet.", 13, MUTED, false));
+            return c;
+        }
+        String arch = st.setting("architect", "claude");
+        boolean archOn = false;
+        for (Models.Model m : on) if (m.id.equals(arch)) archOn = true;
+        if (!archOn) arch = on.get(0).id;
+        final String architect = arch;
+
+        c.addView(roleLabel("ARCHITECT"));
+        c.addView(roleRow(nameOf(architect), "Drafts the answer and revises it after the critics speak", "Change",
+                v -> {
+                    String[] names = new String[on.size()];
+                    for (int i = 0; i < on.size(); i++) names[i] = on.get(i).name;
+                    new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog).setTitle("Who leads?")
+                            .setItems(names, (d, i) -> {
+                                st.setSetting("architect", on.get(i).id);
+                                recreate();
+                            }).show();
+                }));
+
+        c.addView(roleLabel("CRITICS"));
+        java.util.Set<String> picked = new java.util.LinkedHashSet<>();
+        for (String x : st.setting("critics", "").split(",")) if (!x.trim().isEmpty()) picked.add(x.trim());
+        TextView none = text(picked.isEmpty() ? "None picked, so every other council model reviews."
+                : "Only the ticked models review.", 12, MUTED, false);
+        for (Models.Model m : on) {
+            if (m.id.equals(architect)) continue;
+            android.widget.CheckBox cb = new android.widget.CheckBox(this);
+            cb.setText(m.name + " reviews");
+            cb.setTextColor(TEXT);
+            cb.setChecked(picked.contains(m.id));
+            cb.setOnCheckedChangeListener((b, yes) -> {
+                if (yes) picked.add(m.id); else picked.remove(m.id);
+                st.setSetting("critics", String.join(",", picked));
+                none.setText(picked.isEmpty() ? "None picked, so every other council model reviews."
+                        : "Only the ticked models review.");
+            });
+            c.addView(cb);
+        }
+        c.addView(none);
+
+        c.addView(roleLabel("HOW EACH ONE ACTS"));
+        JSONObject roles;
+        try { roles = new JSONObject(st.setting("roles", "{}")); } catch (Exception e) { roles = new JSONObject(); }
+        for (Models.Model m : on) {
+            String role = roles.optString(m.id, "");
+            String focus = m.raw == null ? "" : m.raw.optString("focus", "");
+            c.addView(roleRow(m.name, role.isEmpty() ? "No role set" + (focus.isEmpty() ? "" : "  \u00B7  good at " + focus) : role,
+                    "Edit", v -> editRole(m)));
+        }
+
+        c.addView(roleLabel("RULES FOR EVERY ANSWER"));
+        String rules = st.setting("councilRules", "").trim();
+        TextView rl = text(rules.isEmpty() ? "No rules yet. Rules go to every model in every chat." : rules, 13,
+                rules.isEmpty() ? MUTED : Theme.SOFT, false);
+        rl.setPadding(dp(12), dp(10), dp(12), dp(10));
+        rl.setBackground(rounded(BG, HAIR, 12));
+        c.addView(rl);
+        c.addView(button(rules.isEmpty() ? "Add rules" : "Edit rules", false, v -> editRules()));
+        return c;
+    }
+
+    private TextView roleLabel(String s) {
+        TextView t = text(s, 11, MUTED, true);
+        t.setLetterSpacing(0.1f);
+        t.setPadding(0, dp(16), 0, dp(6));
+        return t;
+    }
+
+    private LinearLayout roleRow(String title, String detail, String action, View.OnClickListener l) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(6), 0, dp(6));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(text(title, 15, TEXT, true));
+        TextView d = text(detail, 12, MUTED, false);
+        d.setMaxLines(3);
+        d.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        words.addView(d);
+        r.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView a = text(action, 13, GOLD, true);
+        a.setPadding(dp(12), dp(8), dp(4), dp(8));
+        r.addView(a);
+        r.setOnClickListener(l);
+        return r;
+    }
+
+    /** Free text plus one-tap ideas; empty means the model's default focus. */
+    private void editRole(Models.Model m) {
+        Store st = Store.get(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(8), dp(22), dp(8));
+        JSONObject roles;
+        try { roles = new JSONObject(st.setting("roles", "{}")); } catch (Exception e) { roles = new JSONObject(); }
+        final JSONObject all = roles;
+        EditText f = formField(box, "How " + m.name + " should act (only it sees this)",
+                "e.g. Be the skeptic: look for risks and wrong assumptions.", all.optString(m.id, ""), true);
+        f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(400)});
+        TextView ideas = text("Ideas, tap one:", 12, MUTED, true);
+        ideas.setPadding(0, dp(12), 0, dp(4));
+        box.addView(ideas);
+        for (String[] idea : ROLE_IDEAS) {
+            TextView t = text(idea[0] + ": " + idea[1], 13, Theme.SOFT, false);
+            t.setPadding(dp(10), dp(8), dp(10), dp(8));
+            t.setBackground(rounded(Theme.SURFACE2, HAIR, 10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(6);
+            t.setOnClickListener(v -> f.setText(idea[1]));
+            box.addView(t, lp);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                .setTitle(m.name + "'s role")
+                .setView(sv)
+                .setPositiveButton("Save", (d, w) -> {
+                    try {
+                        String v = f.getText().toString().trim();
+                        if (v.isEmpty()) all.remove(m.id); else all.put(m.id, v);
+                        st.setSetting("roles", all.toString());
+                    } catch (Exception e) { toast("Couldn't save: " + e.getMessage()); return; }
+                    recreate();
+                })
+                .setNeutralButton("Clear", (d, w) -> {
+                    all.remove(m.id);
+                    st.setSetting("roles", all.toString());
+                    recreate();
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    /** Rules every model gets in every chat; ideas add a line each. */
+    private void editRules() {
+        Store st = Store.get(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(8), dp(22), dp(8));
+        EditText f = formField(box, "One rule per line", "e.g. Start with a one-line answer, then the details.",
+                st.setting("councilRules", ""), true);
+        f.setMaxLines(10);
+        f.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2000)});
+        TextView ideas = text("Ideas, tap to add:", 12, MUTED, true);
+        ideas.setPadding(0, dp(12), 0, dp(4));
+        box.addView(ideas);
+        for (String rule : RULE_IDEAS) {
+            TextView t = text("+  " + rule, 13, Theme.SOFT, false);
+            t.setPadding(dp(10), dp(8), dp(10), dp(8));
+            t.setBackground(rounded(Theme.SURFACE2, HAIR, 10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(6);
+            t.setOnClickListener(v -> {
+                String cur = f.getText().toString().trim();
+                if (cur.contains(rule)) return;
+                f.setText(cur.isEmpty() ? rule : cur + "\n" + rule);
+                t.setAlpha(0.4f);
+            });
+            box.addView(t, lp);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                .setTitle("Rules for every answer")
+                .setView(sv)
+                .setPositiveButton("Save", (d, w) -> {
+                    st.setSetting("councilRules", f.getText().toString().trim());
+                    recreate();
+                })
+                .setNegativeButton("Cancel", null).show();
     }
 
     /** Free tiers may keep prompts, so a free-key model sees repo code only after you say yes here. */

@@ -3,7 +3,10 @@
     python3 -m illuminati.engine  < request.json  > events (JSON lines)
 
 Request: {"task": str, "instructions": str, "context": str, "mode": "quick|standard|deep",
-          "architect": model id, "critics": [model ids]}   (all but "task" optional)
+          "architect": model id, "critics": [model ids],
+          "rules": str (council rules, from Settings -> Council roles: go to every model),
+          "roles": {model id: str} (how that model should act; added to its own prompts only)}
+          (all but "task" optional)
 
 Flow: the architect drafts -> each critic reviews (strict JSON) -> if any P1/P2 issue, the
 architect revises the whole answer -> critics re-check -> ... until every critic approves
@@ -458,6 +461,26 @@ def p_revise(req, draft, said, issues, final=False):
 
 # ---------- run ----------
 
+RULES_MAX = 2000  # characters of council rules sent with every prompt
+ROLE_MAX = 400    # characters of one model's role line
+
+
+def with_rules(req):
+    """Council rules from Settings go first in the project instructions, so every prompt carries them."""
+    rules = str(req.get("rules") or "").strip()[:RULES_MAX]
+    if not rules:
+        return req
+    instr = str(req.get("instructions") or "").strip()
+    return dict(req, instructions="Council rules (set by the user; follow them):\n" + rules
+                + ("\n\n" + instr if instr else ""))
+
+
+def role_prompt(req, mid, prompt):
+    """A model's own role line (Settings -> Council roles) goes in front of its prompts; other models never see it."""
+    role = str((req.get("roles") or {}).get(mid) or "").strip()[:ROLE_MAX]
+    return f"Your role in this council (set by the user): {role}\n\n{prompt}" if role else prompt
+
+
 REG = {}
 ENABLED = []
 KEPT_OUT = []  # tested models left out of this run because their free tier may keep prompts (code chats only)
@@ -473,6 +496,7 @@ def keep_code_private(req, reg, enabled):
 
 
 def run(req):
+    req = with_rules(req)
     reg, enabled = load_models()
     enabled, kept_out = keep_code_private(req, reg, enabled)
     REG.clear()
@@ -502,7 +526,7 @@ def run(req):
         budget.charge_call()
         emit(event="thinking", agent=mid, name=name(mid), what=what)
         try:
-            return call_model(reg[mid], prompt, effort)
+            return call_model(reg[mid], role_prompt(req, mid, prompt), effort)
         finally:
             emit(event="usage", agent=mid, **LAST_USAGE)  # one per call, even a failed one
 
