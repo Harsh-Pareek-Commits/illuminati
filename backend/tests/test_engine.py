@@ -183,3 +183,22 @@ def test_two_mentions_reply_in_order_and_unsafe_one_is_refused(tmp_path):
     ev = run(tmp_path, {"task": "@c @a thoughts?", "direct": ["c", "a", "b"]}, enabled=("a", "c"))
     assert [m["agent"] for m in ev if m["event"] == "message"] == ["c", "a"]
     assert any(e["event"] == "note" and "B" in e["text"] for e in ev)
+
+
+def test_direct_mention_in_a_repo_project_sees_the_code(tmp_path):
+    r = tmp_path / "proj"
+    r.mkdir()
+    (r / "Strikes.kt").write_text("val step = 50\n")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    for c in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "init"],
+              ["remote", "add", "origin", "https://x:ghp_secret123@github.com/h/nifty.git"]):
+        subprocess.run(["git", "-C", str(r), *c], check=True, env=env)
+    ev = run(tmp_path, {"task": "@b is this connected to git?", "direct": ["b"], "repo": str(r)})
+    msgs = [e for e in ev if e["event"] == "message"]
+    assert msgs[-1]["text"].startswith("Strikes.kt sets the step to 50")
+    assert any(e["event"] == "note" and "Strikes.kt" in e["text"] for e in ev)
+    sys.path.insert(0, str(BACKEND))
+    from illuminati import repo as R
+    summary = R.git_summary(str(r))
+    assert "github.com/h/nifty.git" in summary and "ghp_secret123" not in summary

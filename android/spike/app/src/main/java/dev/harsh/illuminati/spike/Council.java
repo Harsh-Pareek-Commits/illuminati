@@ -106,6 +106,8 @@ final class Council {
                 history.put(h);
             }
             Store.set(req, "history", history);
+            if (proj != null && !proj.optString("repoPath").isEmpty())
+                Store.set(req, "repo", proj.optString("repoPath"));  // read-only context for the reply
         }
         if (direct == null && proj != null && !proj.optString("repoPath").isEmpty()) {
             for (String other : running.keySet()) {  // one change at a time per repo: runs switch its branch

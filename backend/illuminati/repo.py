@@ -79,6 +79,29 @@ def tree(repo):
     return "\n".join(lines)
 
 
+def git_summary(repo):
+    """Branch, remote (credentials stripped), status and recent commits, for questions about the repo."""
+    def q(*a):
+        return git(repo, *a, check=False).strip()
+    remote = re.sub(r"https://[^@/\s]+@", "https://", q("remote", "-v"))
+    status = q("status", "--short")
+    return "\n".join([
+        f"Repo folder on the phone: {repo}",
+        f"Current branch: {q('rev-parse', '--abbrev-ref', 'HEAD')} (default: {default_branch(repo)})",
+        "Remotes:\n" + (remote or "(none)"),
+        "Uncommitted changes:\n" + (status[:1500] or "(none)"),
+        "Recent commits:\n" + q("log", "-8", "--format=%h %ad %s", "--date=short"),
+    ])
+
+
+def parse_read_request(text):
+    """A direct reply that only asks for files: a line 'READ: a.kt, b.kt'. Returns the paths or []."""
+    m = re.match(r"\s*READ:\s*(.+?)\s*$", text.strip(), re.S)
+    if not m or "\n" in m.group(1).strip():
+        return []
+    return [p.strip().strip("`") for p in m.group(1).split(",") if p.strip()][:8]
+
+
 def file_bundle(repo, paths):
     """Contents of the chosen files, within the size limits. Returns (text, list of included paths)."""
     out, used, total = [], [], 0

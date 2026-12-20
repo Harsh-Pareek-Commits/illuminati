@@ -3,6 +3,12 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.9.4 — 2026-12-20
+
+- @mentions in a code project now see the repo: git state (branch, remote without credentials, uncommitted
+  changes, recent commits), the project's docs and file list; a model can ask to read up to 8 files
+  ("READ: ...") and the app gives them before it answers. Read-only: @mentions never change code.
+
 ## 0.9.3 — 2026-12-20
 
 - **@mentions.** "@claude how are you" goes only to Claude: no debate, it just replies. Several mentions

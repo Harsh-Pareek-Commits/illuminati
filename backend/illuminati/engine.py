@@ -444,13 +444,21 @@ def run(req):
 
 # ---------- direct @mentions ----------
 
-def p_direct(req, me, others, history, said_now):
+def p_direct(req, me, others, history, said_now, code=None, files=None):
     parts = [f"You are {me}, chatting with the user in a group chat that also has {others}. The user addressed "
              "you directly with an @mention, so this is a normal conversation, not a review: just reply to them "
              "naturally, in first person, as long as the message needs (short for small talk). Use Markdown only "
              "when it helps."]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
+    if code:
+        parts.append("This chat belongs to a software project whose git repo is on the user's phone. You can't "
+                     "run commands, but you are given its state, docs and file list here:\n" + code)
+        if files:
+            parts.append("Files you asked to read:\n" + files)
+        else:
+            parts.append("If you need to read specific files to answer well, reply with ONLY one line: "
+                         "READ: path/one, path/two (up to 8 paths from the list). You'll then get them and answer.")
     if history:
         parts.append("Recent messages in this chat:\n" + history)
     if said_now:
@@ -470,11 +478,26 @@ def run_direct(req, reg, enabled, call, name):
     if not ids:
         return finish(RunState.FAILED, None, "None of the mentioned models can reply right now.")
     history = "\n".join(f"{h.get('who', '?')}: {str(h.get('text', ''))[:1500]}" for h in (req.get("history") or [])[-8:])
+    code = None
+    repo = req.get("repo")
+    if repo and os.path.isdir(os.path.join(repo, ".git")):
+        try:
+            code = R.git_summary(repo) + "\n\nProject docs:\n" + (R.docs(repo) or "(none)") + \
+                "\n\nFiles in the repo:\n" + R.tree(repo)
+        except RuntimeError as e:
+            code = f"(The repo at {repo} couldn't be read: {e})"
     said, last = [], ""
     for mid in ids:
         others = ", ".join(reg[o]["name"] for o in enabled if o != mid) or "no one else"
         try:
-            text, secs = call(mid, p_direct(req, name(mid), others, history, "\n".join(said)), "replying")
+            prompt = p_direct(req, name(mid), others, history, "\n".join(said), code)
+            text, secs = call(mid, prompt, "replying")
+            wanted = R.parse_read_request(text) if code else []
+            if wanted:  # read-only: the app reads the files and asks once more
+                bundle, used = R.file_bundle(repo, wanted)
+                emit(event="note", text=f"{name(mid)} is reading " + (", ".join(used) or "the files it asked for") + ".")
+                text, secs = call(mid, p_direct(req, name(mid), others, history, "\n".join(said), code,
+                                                bundle or "(none of those files exist)"), "reading files")
         except (CallError, BudgetExceeded) as e:
             if len(ids) == 1:
                 return fail_from(e, None, mid, name)

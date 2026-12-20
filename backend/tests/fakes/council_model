@@ -2,7 +2,10 @@
 # Fake council member. Last argument is the prompt. Behaviour from $FAKE_<id> (approve|reject_once|garbage|fail).
 id=$1; p="${@: -1}"; mode_var="FAKE_$id"; mode="${!mode_var:-approve}"
 state="$HOME/.fake_$id"
-if [[ "$p" == *"addressed you directly with an @mention"* ]]; then
+if [[ "$p" == *"addressed you directly with an @mention"* && "$p" == *"git repo is on the user"* ]]; then
+  if [[ "$p" == *"Files you asked to read"* ]]; then echo '{"result": "Strikes.kt sets the step to 50; remote is origin."}'
+  else echo '{"result": "READ: Strikes.kt"}'; fi; exit 0
+elif [[ "$p" == *"addressed you directly with an @mention"* ]]; then
   echo "{\"result\": \"Hi, this is $id.\"}"; exit 0
 elif [[ "$p" == *"First decide which files"* ]]; then
   echo '{"result": "{\"message\": \"I will read the strikes file.\", \"files\": [\"Strikes.kt\"]}"}'; exit 0
