@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 
+from . import repo as R
 from .budget import LIMITS, Budget, BudgetExceeded, Mode
 from .states import RunState
 
@@ -113,6 +114,58 @@ def _agent_text(ev):
     return None
 
 
+IN_KEYS = ("input_tokens", "prompt_tokens", "promptTokenCount", "inputTokens")
+OUT_KEYS = ("output_tokens", "completion_tokens", "candidatesTokenCount", "outputTokens")
+CACHE_KEYS = ("cache_read_input_tokens", "cached_input_tokens", "cachedContentTokenCount")
+
+
+def read_usage(stdout):
+    """Token counts and any plan-limit info the CLI reported. Unknown stays absent; nothing is guessed."""
+    docs = []
+    try:
+        docs.append(json.loads(stdout))
+    except ValueError:
+        for line in stdout.splitlines():
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    docs.append(json.loads(line))
+                except ValueError:
+                    pass
+    usage = {"input": 0, "output": 0, "cached": 0}
+    limits = []
+
+    def walk(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if isinstance(x, (int, float)) and not isinstance(x, bool):
+                    if k in IN_KEYS:
+                        usage["input"] = max(usage["input"], int(x))
+                    elif k in OUT_KEYS:
+                        usage["output"] = max(usage["output"], int(x))
+                    elif k in CACHE_KEYS:
+                        usage["cached"] = max(usage["cached"], int(x))
+            if isinstance(v.get("used_percent"), (int, float)):
+                limits.append({"used_percent": round(float(v["used_percent"]), 1),
+                               "window_minutes": v.get("window_minutes"),
+                               "resets_at": v.get("resets_at") or v.get("resets_in_seconds")})
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+
+    for d in docs:
+        walk(d)
+    out = {k: n for k, n in usage.items() if n}
+    if limits:
+        out["limits"] = limits[-2:]
+    return out
+
+
+LAST_USAGE = {}
+
+
 def call_model(entry, prompt):
     argv = list(entry["command"])
     argv = [prompt if a == "{prompt}" else a for a in argv] if "{prompt}" in argv else argv + [prompt]
@@ -128,6 +181,8 @@ def call_model(entry, prompt):
     finally:
         shutil.rmtree(work, ignore_errors=True)
     out = (p.stdout or "") + (p.stderr or "")
+    LAST_USAGE.clear()
+    LAST_USAGE.update(read_usage(p.stdout or ""))
     if p.returncode != 0:
         for kind, pats in (("auth", entry.get("auth_error_patterns", [])),
                            ("quota", entry.get("quota_error_patterns", [])), ("network", NETWORK)):
@@ -286,14 +341,20 @@ def run(req):
     mode = Mode(req.get("mode", "standard"))
     limits = LIMITS[mode]
     critics = critics[:limits.critics]
-    budget = Budget(mode, software=False)
+    budget = Budget(mode, software=bool(req.get("repo")))
     name = lambda mid: reg[mid]["name"]
     emit(event="roles", architect=arch, critics=critics, mode=mode.value)
 
     def call(mid, prompt, what):
         budget.charge_call()
         emit(event="thinking", agent=mid, name=name(mid), what=what)
-        return call_model(reg[mid], prompt)
+        try:
+            return call_model(reg[mid], prompt)
+        finally:
+            emit(event="usage", agent=mid, **LAST_USAGE)  # one per call, even a failed one
+
+    if req.get("repo"):
+        return run_repo(req, arch, critics, limits, budget, call, name)
 
     try:
         draft, secs = call(arch, p_draft(req), "drafting")
@@ -377,6 +438,217 @@ def run(req):
         emit(event="message", agent=arch, name=name(arch), role="architect", kind="revision",
              version=version, text=draft, reply=reply, seconds=round(secs, 1))
     return finish(RunState.ROUND_LIMIT_REACHED, draft, "Round limit reached.")
+
+
+# ---------- repo mode ----------
+
+EDIT_RULES = """How to change code: after your explanation, add edit blocks, each in exactly this form:
+
+<<<EDIT path/from/repo/root
+<<<<<<< SEARCH
+lines copied exactly from the current file (enough to be unique)
+=======
+the new lines
+>>>>>>> REPLACE
+>>>
+
+One EDIT block may hold several SEARCH/REPLACE pairs. New file: <<<NEW path, then the full content, then >>>.
+Delete a file: <<<DELETE path>>>. Paths are relative to the repo root. Only change what the request needs.
+Follow the project's own rules in its docs (tests for fixes, docs kept current). If no code change is needed,
+just answer in words with no blocks."""
+
+
+def p_scout(req, docs, tree):
+    parts = ["You are the architect in a small council of AI models working on the user's software project. "
+             "First decide which files you need to read."]
+    if req.get("instructions"):
+        parts.append("Project instructions:\n" + req["instructions"])
+    parts.append("Project docs (read these first):\n" + (docs or "(none)"))
+    parts.append("Files in the repo:\n" + tree)
+    parts.append("Request:\n" + req["task"])
+    parts.append('Reply with ONLY one JSON object: {"message": "one or two sentences to the council, in first '
+                 'person, about what you will look at and why", "files": ["up to 15 paths from the list"]}')
+    return "\n\n".join(parts)
+
+
+def p_draft_repo(req, docs, bundle):
+    parts = ["You are the architect in a small council of AI models working on the user's software project. "
+             "Other models will review your change."]
+    if req.get("instructions"):
+        parts.append("Project instructions:\n" + req["instructions"])
+    if req.get("context"):
+        parts.append("Earlier result in this chat:\n" + req["context"][-4000:])
+    parts.append("Project docs:\n" + (docs or "(none)"))
+    parts.append("Files you asked for (current content):\n" + bundle)
+    parts.append("Request:\n" + req["task"])
+    parts.append("First explain in plain words what you are changing and why (short, for the user). " + EDIT_RULES)
+    return "\n\n".join(parts)
+
+
+def p_review_repo(req, explanation, diff_text, version, open_issues, arch_name, me, others_said, stage):
+    change = explanation + "\n\nThe diff:\n" + (diff_text or "(no code change)")
+    base = p_review(req, change, version, open_issues, arch_name, me, others_said, stage)
+    return base.replace("Raise only real problems:", "Check the code change for bugs, regressions, missing tests, "
+                        "security problems and whether it follows the project's rules. Raise only real problems:")
+
+
+def p_revise_repo(req, explanation, diff_text, bundle, said, issues, final=False):
+    lines = "\n".join(f"- ({i['by']}) {i['problem']} Suggested: {i['fix']}" for i in issues)
+    parts = ["You are the architect in a small council of AI models. The critics just spoke about your code change.",
+             "Fix every serious problem they raised and the small ones where cheap. If you disagree with a point, "
+             "keep your version and say why.",
+             "Reply in this exact shape:\n"
+             "1) What you say out loud to the critics: 2 to 5 natural sentences in first person, addressing them "
+             "by name. No labels or IDs.\n"
+             f"2) A line containing only {ANSWER_MARK}\n"
+             "3) A short updated explanation for the user, then edit blocks with ONLY the further changes, "
+             "made against the CURRENT files below (your previous edits are already applied)."]
+    parts.append(EDIT_RULES)
+    if req.get("instructions"):
+        parts.append("Project instructions:\n" + req["instructions"])
+    parts.append("Request:\n" + req["task"])
+    parts.append("Your explanation so far:\n" + explanation)
+    parts.append("The change so far (diff):\n" + diff_text)
+    parts.append("Current content of the changed files:\n" + bundle)
+    parts.append("What the critics said:\n" + said)
+    parts.append("Their points for the record:\n" + lines)
+    if final:
+        parts.append("This is the final version the user will get; there is no further review.")
+    return "\n\n".join(parts)
+
+
+def run_repo(req, arch, critics, limits, budget, call, name):
+    repo = req["repo"]
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        return finish(RunState.FAILED, None, "The project's code isn't on the phone yet. Connect the repo again.")
+    branch = "illuminati/" + re.sub(r"[^A-Za-z0-9_-]", "", str(req.get("run_id", "run")))[:24]
+    try:
+        base = R.start_branch(repo, branch)
+    except RuntimeError as e:
+        return finish(RunState.FAILED, None, f"Couldn't prepare the code: {e}")
+    docs, tree = R.docs(repo), R.tree(repo)
+    state = {"explanation": "", "diff": "", "files": [], "changed": set()}
+
+    def apply(text, retry_prompt):
+        """Apply the architect's edit blocks; on failure, ask once to fix them. Returns prose."""
+        prose, edits = R.split_edits(text)
+        try:
+            state["changed"].update(R.apply_edits(repo, edits))
+            return prose
+        except R.EditError as e:
+            emit(event="note", text=f"{name(arch)}'s edits didn't apply cleanly, so it is fixing them.")
+            budget.charge_retry()
+            fixed, _ = call(arch, retry_prompt + f"\n\nYour edit blocks failed:\n{e}\n\nSend the whole reply "
+                            "again with corrected edit blocks (SEARCH must match the current file exactly).",
+                            "fixing its edits")
+            if ANSWER_MARK in fixed:
+                fixed = split_reply(fixed)[1]
+            prose, edits = R.split_edits(fixed)
+            state["changed"].update(R.apply_edits(repo, edits))  # raises again if still broken
+            return prose
+
+    def snapshot():
+        d, files = R.diff(repo, base)
+        state["diff"], state["files"] = d, files
+        return d
+
+    def done(st, summary, resolved=False):
+        emit(event="done", state=st.value, final=state["explanation"], summary=summary, resolved=resolved,
+             repo={"branch": branch, "base": base, "files": state["files"], "diff": state["diff"][:200_000]})
+        return st
+
+    try:
+        raw, secs = call(arch, p_scout(req, docs, tree), "reading the project")
+        try:
+            wanted, said = R.parse_file_list(raw)
+        except ValueError:
+            wanted, said = [], ""
+        bundle, used = R.file_bundle(repo, wanted)
+        emit(event="message", agent=arch, name=name(arch), role="architect", kind="scout", version=0,
+             text=said or f"I'll start by reading {len(used)} files.", files=used, seconds=round(secs, 1))
+        prompt = p_draft_repo(req, docs, bundle)
+        raw, secs = call(arch, prompt, "writing the change")
+        state["explanation"] = apply(raw, prompt)
+    except R.EditError as e:
+        return done(RunState.FAILED, f"{name(arch)}'s edits couldn't be applied: {str(e)[:300]}")
+    except (CallError, BudgetExceeded) as e:
+        return fail_from(e, None, arch, name)
+    version = 1
+    d = snapshot()
+    emit(event="message", agent=arch, name=name(arch), role="architect", kind="draft", version=version,
+         text=state["explanation"], files=state["files"], diff=d[:30_000], seconds=round(secs, 1))
+    if not critics:
+        return done(RunState.PARTIAL_REVIEW, "No critic is enabled, so this change wasn't reviewed.")
+
+    open_by = {c: [] for c in critics}
+    failed = set()
+    for rnd in range(1, limits.max_rounds + 1):
+        round_issues, said = [], []
+        for c in critics:
+            if c in failed:
+                continue
+            stage = "final" if rnd == limits.max_rounds else "first" if rnd == 1 else "later"
+            prompt = p_review_repo(req, state["explanation"], state["diff"][:R.DIFF_MAX], version, open_by[c],
+                                   name(arch), name(c), "\n".join(said), stage)
+            review = None
+            for attempt in range(2):
+                try:
+                    text, secs = call(c, prompt, f"reviewing the change (v{version})")
+                    review = parse_review(text)
+                    break
+                except ValueError as e:
+                    if attempt == 0:
+                        try:
+                            budget.charge_retry()
+                        except BudgetExceeded:
+                            break
+                        prompt += f"\n\nYour last reply was rejected ({e}). Reply with the JSON object only."
+                except CallError as e:
+                    if e.kind in ("auth", "quota"):
+                        return fail_from(e, state["explanation"], c, name)
+                    break
+                except BudgetExceeded:
+                    return done(RunState.ROUND_LIMIT_REACHED, "Call budget used up.")
+            if review is None:
+                failed.add(c)
+                emit(event="note", text=f"{name(c)} couldn't give a valid review and was left out.")
+                continue
+            open_by[c] = [i for i in review["issues"] if i["severity"] in ("P1", "P2")]
+            round_issues += [dict(i, by=name(c)) for i in review["issues"]]
+            if review["message"]:
+                said.append(f"{name(c)}: {review['message']}")
+            emit(event="message", agent=c, name=name(c), role="critic", kind="review", version=version,
+                 verdict=review["verdict"], issues=review["issues"], text=review["message"], seconds=round(secs, 1))
+        active = [c for c in critics if c not in failed]
+        if not active:
+            return done(RunState.PARTIAL_REVIEW, "No critic could review the change.")
+        if not any(open_by[c] for c in active):
+            return done(RunState.CONVERGED if not failed else RunState.PARTIAL_REVIEW,
+                        f"All critics approved version {version}.")
+        final = rnd == limits.max_rounds
+        bundle, _ = R.file_bundle(repo, sorted(state["changed"]))
+        prompt = p_revise_repo(req, state["explanation"], state["diff"][:R.DIFF_MAX], bundle,
+                               "\n".join(said) or "(no comments)", round_issues, final=final)
+        try:
+            raw, secs = call(arch, prompt, "working in the last points" if final else f"revising to v{version + 1}")
+            reply, rest = split_reply(raw)
+            prose = apply(rest, prompt)
+        except R.EditError as e:
+            return done(RunState.ROUND_LIMIT_REACHED, f"The revision's edits couldn't be applied, so you get "
+                        f"version {version}: {str(e)[:200]}")
+        except (CallError, BudgetExceeded):
+            return done(RunState.ROUND_LIMIT_REACHED, f"Stopped with open points on version {version}.")
+        if prose:
+            state["explanation"] = prose
+        version += 1
+        d = snapshot()
+        emit(event="message", agent=arch, name=name(arch), role="architect", kind="revision", version=version,
+             text=state["explanation"], reply=reply, files=state["files"], diff=d[:30_000], final=final,
+             seconds=round(secs, 1))
+        if final:
+            return done(RunState.ROUND_LIMIT_REACHED,
+                        f"{name(arch)} worked the critics' last points into this final change.", resolved=True)
+    return done(RunState.ROUND_LIMIT_REACHED, "Round limit reached.")
 
 
 def fail_from(e, draft, mid, name):

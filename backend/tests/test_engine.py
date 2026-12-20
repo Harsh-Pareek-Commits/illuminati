@@ -129,3 +129,43 @@ def test_final_round_prompt_asks_for_agreement():
     assert "LAST round" in p_review(req, "d", 3, [], "Claude", "Codex", "", "final")
     assert "Do not raise new" in p_review(req, "d", 2, [], "Claude", "Codex", "", "later")
     assert "LAST round" not in p_review(req, "d", 1, [], "Claude", "Codex", "", "first")
+
+
+def test_repo_mode_end_to_end(tmp_path):
+    """Scout -> edit -> review (asks for a test) -> revise with a new file -> agreed; all on a branch."""
+    r = tmp_path / "proj"
+    r.mkdir()
+    (r / "Strikes.kt").write_text("val step = 50\n")
+    (r / "README.md").write_text("# NIFTY Desk\n")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    for c in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+        subprocess.run(["git", "-C", str(r), *c], check=True, env=env)
+    ev = run(tmp_path, {"task": "make the step 100", "architect": "a", "critics": ["b"], "repo": str(r),
+                        "run_id": "abc"}, env_extra={"FAKE_b": "reject_once"})
+    kinds = [e.get("kind") for e in ev if e["event"] == "message"]
+    assert kinds == ["scout", "draft", "review", "revision", "review"]
+    d = done(ev)
+    assert d["state"] == "CONVERGED" and d["repo"]["branch"] == "illuminati/abc"
+    assert {f["path"] for f in d["repo"]["files"]} == {"Strikes.kt", "StrikesTest.kt"}
+    assert "+val step = 100" in d["repo"]["diff"] and d["final"] == "Step is 100 and tested."
+    head = subprocess.run(["git", "-C", str(r), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+    assert head.stdout.strip() == "illuminati/abc"  # main untouched
+    main = subprocess.run(["git", "-C", str(r), "show", "main:Strikes.kt"], capture_output=True, text=True)
+    assert main.stdout == "val step = 50\n"
+
+
+def test_usage_is_read_and_reported(tmp_path):
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import read_usage
+    claude = json.dumps({"type": "result", "result": "x", "usage": {"input_tokens": 1200, "output_tokens": 300,
+                                                                     "cache_read_input_tokens": 50}})
+    assert read_usage(claude) == {"input": 1200, "output": 300, "cached": 50}
+    codex = "\n".join([json.dumps({"type": "turn.completed", "usage": {"input_tokens": 900, "output_tokens": 80}}),
+                       json.dumps({"rate_limits": {"primary": {"used_percent": 42.0, "window_minutes": 300,
+                                                               "resets_at": 1766300000}}})])
+    u = read_usage(codex)
+    assert u["input"] == 900 and u["limits"][0]["used_percent"] == 42.0 and u["limits"][0]["window_minutes"] == 300
+    assert read_usage("plain text") == {}          # nothing reported, nothing guessed
+    ev = run(tmp_path, {"task": "x", "architect": "a"})
+    assert sum(1 for e in ev if e["event"] == "usage") == sum(1 for e in ev if e["event"] == "thinking")

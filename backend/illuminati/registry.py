@@ -43,6 +43,8 @@ class ModelEntry:
     login_env: dict[str, str] = field(default_factory=dict)  # extra env for the login
     login_prepare: str = ""            # shell run before the login
     login_quit: str = ""               # typed once signed in, for CLIs that stay open
+    kind: str = "model"                # "model" takes part in the council; "tool" is used by the app only
+    login_auto_enter: list[str] = field(default_factory=list)  # prompts answered with Enter during sign-in
     color: str = ""                    # avatar color in the app, e.g. "#D97757"
     login_marker: str = ""             # file created when the login exits 0 (for CLIs with no status command)
     logout: str = ""                   # shell that removes this model's sign-in (Sign out)

@@ -41,7 +41,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\
 URL = re.compile(r"https://[^\s\"'<>\x1b\x07]+")
 OSC8 = re.compile(r"\x1b\]8;[^;]*;(https://[^\x07\x1b]+)(?:\x07|\x1b\\)")
 DEVICE_CODE = re.compile(r"\b[A-Z0-9]{4,5}-[A-Z0-9]{4,5}\b")
-SECRET = re.compile(r"sk-ant-[0-9A-Za-z_\-]+|eyJ[0-9A-Za-z_\-.]{20,}|ya29\.[0-9A-Za-z_\-.]+|1//[0-9A-Za-z_\-]{20,}")
+SECRET = re.compile(r"gh[opsur]_[0-9A-Za-z]{20,}|sk-ant-[0-9A-Za-z_\-]+|eyJ[0-9A-Za-z_\-.]{20,}|ya29\.[0-9A-Za-z_\-.]+|1//[0-9A-Za-z_\-]{20,}")
 CODE_PROMPT = re.compile(r"(paste|enter).{0,40}code|authorization code", re.IGNORECASE)
 
 
@@ -125,6 +125,9 @@ def main(model_id):
         return text
 
     sent_url, sent_code, asked, last_tail, stalled = "", "", False, 0.0, False
+    # Prompts this CLI should get Enter for automatically (registry "login_auto_enter"), each answered once.
+    auto_enter = [re.compile(x, re.IGNORECASE) for x in entry.get("login_auto_enter", [])]
+    auto_done = [0] * len(auto_enter)
     start, quit_sent_at = time.time(), None
     inputs = [master, sys.stdin]
 
@@ -176,6 +179,11 @@ def main(model_id):
         if urls and urls[-1] != sent_url:
             sent_url = urls[-1]
             emit(event="url", url=sent_url)
+        for k, rx in enumerate(auto_enter):
+            hits = len(rx.findall(buf))
+            if hits > auto_done[k]:
+                auto_done[k] = hits
+                os.write(master, b"\r")
         codes = DEVICE_CODE.findall(buf)
         if codes and codes[-1] != sent_code:
             sent_code = codes[-1]

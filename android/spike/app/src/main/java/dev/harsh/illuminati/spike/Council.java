@@ -86,6 +86,22 @@ final class Council {
         Store.set(req, "context", context);
         Store.set(req, "mode", mode);
         Store.set(req, "architect", st.setting("architect", "claude"));
+        if (proj != null && !proj.optString("repoPath").isEmpty()) {
+            for (String other : running.keySet()) {  // one change at a time per repo: runs switch its branch
+                JSONObject op = st.projectOfChat(other);
+                if (op != null && proj.optString("repoPath").equals(op.optString("repoPath"))) {
+                    JSONObject f = new JSONObject();
+                    Store.set(f, "role", "final");
+                    Store.set(f, "state", "FAILED");
+                    Store.set(f, "summary", "Another chat is changing this repo right now. Try again when it finishes.");
+                    st.addMessage(chatId, f);
+                    notifyChange(chatId);
+                    return;
+                }
+            }
+            Store.set(req, "repo", proj.optString("repoPath"));
+            Store.set(req, "run_id", Long.toString(System.currentTimeMillis(), 36));
+        }
         status.put(chatId, "Starting the council…");
         notifyChange(chatId);
 
@@ -144,6 +160,9 @@ final class Council {
             case "roles":
                 status.put(chatId, "Council ready · " + ev.optString("mode") + " mode");
                 break;
+            case "usage":
+                st.addUsage(ev.optString("agent"), ev);
+                return false;
             case "thinking":
                 status.put(chatId, ev.optString("name") + " is " + ev.optString("what") + "…");
                 thinking.put(chatId, ev.optString("agent"));
@@ -165,6 +184,7 @@ final class Council {
                 Store.set(f, "final", ev.isNull("final") ? "" : ev.optString("final"));
                 Store.set(f, "summary", ev.optString("summary"));
                 Store.set(f, "resolved", ev.optBoolean("resolved"));
+                if (ev.optJSONObject("repo") != null) Store.set(f, "repo", ev.optJSONObject("repo"));
                 st.addMessage(chatId, f);
                 notifyChange(chatId);
                 return true;
@@ -173,6 +193,42 @@ final class Council {
         }
         notifyChange(chatId);
         return false;
+    }
+
+    interface Result { void done(JSONObject result); }
+
+    /** Runs a repo command (clone / pull / push / pr) in the runtime; the result comes back on the UI thread. */
+    void repoCommand(Result cb, String... args) {
+        new Thread(() -> {
+            StringBuilder cmd = new StringBuilder("cd /opt/illuminati && python3 -m illuminati.repo");
+            for (String a : args) cmd.append(" '").append(a.replace("'", "'\\''")).append("'");
+            final StringBuilder last = new StringBuilder();
+            JSONObject out;
+            try {
+                runtime.refresh();
+                runtime.run(cmd.toString(), line -> { if (line.trim().startsWith("{")) { last.setLength(0); last.append(line); } });
+                out = new JSONObject(last.length() > 0 ? last.toString() : "{\"ok\":false,\"error\":\"no answer\"}");
+            } catch (Exception e) {
+                out = new JSONObject();
+                Store.set(out, "ok", false);
+                Store.set(out, "error", String.valueOf(e.getMessage()));
+            }
+            JSONObject res = out;
+            ui.post(() -> cb.done(res));
+        }).start();
+    }
+
+    /** Runs a shell command in the runtime and returns its output lines (for gh status / repo list). */
+    void shell(String command, Result cb) {
+        new Thread(() -> {
+            JSONObject out = new JSONObject();
+            org.json.JSONArray lines = new org.json.JSONArray();
+            int rc;
+            try { rc = runtime.run(command, l -> lines.put(l)); } catch (Exception e) { rc = -1; }
+            Store.set(out, "rc", rc);
+            Store.set(out, "lines", lines);
+            ui.post(() -> cb.done(out));
+        }).start();
     }
 
     void stop(String chatId) {

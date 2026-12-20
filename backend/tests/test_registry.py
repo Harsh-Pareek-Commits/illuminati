@@ -30,10 +30,10 @@ def make_enabled(reg: Registry, mid: str):
 
 def test_presets_load_and_start_disabled(tmp_path):
     reg = Registry.load(PRESETS)
-    assert set(reg.models) == {"claude", "codex", "antigravity"}
+    assert set(reg.models) == {"claude", "codex", "antigravity", "github"}
     assert reg.enabled_ids() == []          # nothing is trusted before Phase 0 results
     reg.save(tmp_path / "m.json")
-    assert set(Registry.load(tmp_path / "m.json").models) == {"claude", "codex", "antigravity"}
+    assert set(Registry.load(tmp_path / "m.json").models) == {"claude", "codex", "antigravity", "github"}
 
 
 def test_any_new_model_can_be_added_and_starts_disabled():
@@ -163,3 +163,10 @@ def test_antigravity_installer_gets_no_unsupported_flags():
     inst = next(m for m in reg["models"] if m["id"] == "antigravity")["install"]
     after = inst.split("install.sh", 1)[1]
     assert not [f for f in re.findall(r"\s(--?[a-z][\w-]*)", after) if f not in ("-d", "--dir")]
+
+
+def test_github_is_a_tool_not_a_council_member():
+    import json, pathlib
+    reg = json.loads((pathlib.Path(__file__).resolve().parents[1] / "illuminati/presets/models.json").read_text())
+    kinds = {m["id"]: m.get("kind", "model") for m in reg["models"]}
+    assert kinds["github"] == "tool" and all(k == "model" for i, k in kinds.items() if i != "github")

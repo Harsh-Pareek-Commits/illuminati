@@ -211,6 +211,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < models.size(); i++) {
             TextView row = text("\u25CB  " + models.get(i).name + "  \u00B7 not tested", 15, MUTED, false);
             row.setPadding(0, dp(8), 0, dp(2));
+            if ("tool".equals(models.get(i).kind)) row.setVisibility(View.GONE);  // tools never join the council
             c.addView(row);
             safetyRows[i] = row;
         }
@@ -260,7 +261,8 @@ public class MainActivity extends Activity {
         if (!runtime.isExtracted()) { toast("Set up the runtime first."); return; }
         if (safetyProc != null || busy) { toast("Wait for the current task to finish."); return; }
         StringBuilder ids = new StringBuilder();
-        for (Models.Model m : models) ids.append(" '").append(m.id.replace("'", "")).append("'");
+        for (Models.Model m : models)
+            if (!"tool".equals(m.kind)) ids.append(" '").append(m.id.replace("'", "")).append("'");
         safetyUrl = "";
         ui.post(() -> {
             safetyStatus.setText("Starting..."); safetyStatus.setTextColor(TEXT);

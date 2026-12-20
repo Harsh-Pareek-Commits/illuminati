@@ -75,6 +75,15 @@ final class Store {
         save();
     }
 
+    /** Connects (or, with null repo, disconnects) a GitHub repo to a project. */
+    synchronized void setRepo(String id, String repo, String path, String branch) {
+        JSONObject p = project(id);
+        if (p == null) return;
+        if (repo == null) { p.remove("repo"); p.remove("repoPath"); p.remove("branch"); }
+        else { set(p, "repo", repo); set(p, "repoPath", path); set(p, "branch", branch); }
+        save();
+    }
+
     synchronized void deleteProject(String id) {
         JSONArray a = root.optJSONArray("projects");
         for (int i = 0; i < a.length(); i++)
@@ -159,6 +168,17 @@ final class Store {
         save();
     }
 
+    /** Adds or changes one field of a message, found by its timestamp. */
+    synchronized void patchMessage(String chatId, long at, String key, Object value) {
+        JSONObject c = chat(chatId);
+        if (c == null) return;
+        JSONArray a = c.optJSONArray("messages");
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject m = a.optJSONObject(i);
+            if (m.optLong("at") == at) { set(m, key, value); save(); return; }
+        }
+    }
+
     /** The last final answer in this chat, passed to the next question as context. */
     synchronized String lastFinal(String chatId) {
         List<JSONObject> m = messages(chatId);
@@ -166,6 +186,35 @@ final class Store {
             if ("final".equals(m.get(i).optString("role")) && !m.get(i).optString("final").isEmpty())
                 return m.get(i).optString("final");
         return "";
+    }
+
+    // ---------- usage ----------
+
+    /** Counts one model call for today, and keeps the newest plan-limit info the model reported. */
+    synchronized void addUsage(String model, JSONObject ev) {
+        JSONObject all = root.optJSONObject("usage");
+        if (all == null) { all = new JSONObject(); set(root, "usage", all); }
+        JSONObject u = all.optJSONObject(model);
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+        if (u == null || !today.equals(u.optString("day"))) {
+            JSONObject fresh = new JSONObject();
+            set(fresh, "day", today);
+            if (u != null && u.has("limits")) set(fresh, "limits", u.opt("limits"));
+            if (u != null && u.has("limitsAt")) set(fresh, "limitsAt", u.optLong("limitsAt"));
+            u = fresh;
+            set(all, model, u);
+        }
+        set(u, "calls", u.optInt("calls") + 1);
+        set(u, "input", u.optLong("input") + ev.optLong("input"));
+        set(u, "output", u.optLong("output") + ev.optLong("output"));
+        if (ev.optJSONArray("limits") != null) { set(u, "limits", ev.optJSONArray("limits")); set(u, "limitsAt", System.currentTimeMillis()); }
+        save();
+    }
+
+    synchronized JSONObject usage(String model) {
+        JSONObject all = root.optJSONObject("usage");
+        JSONObject u = all == null ? null : all.optJSONObject(model);
+        try { return u == null ? new JSONObject() : new JSONObject(u.toString()); } catch (JSONException e) { return new JSONObject(); }
     }
 
     // ---------- settings ----------

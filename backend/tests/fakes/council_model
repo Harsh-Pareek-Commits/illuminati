@@ -2,7 +2,13 @@
 # Fake council member. Last argument is the prompt. Behaviour from $FAKE_<id> (approve|reject_once|garbage|fail).
 id=$1; p="${@: -1}"; mode_var="FAKE_$id"; mode="${!mode_var:-approve}"
 state="$HOME/.fake_$id"
-if [[ "$p" == *"a critic in a small council"* ]]; then
+if [[ "$p" == *"First decide which files"* ]]; then
+  echo '{"result": "{\"message\": \"I will read the strikes file.\", \"files\": [\"Strikes.kt\"]}"}'; exit 0
+elif [[ "$p" == *"Files you asked for"* ]]; then
+  printf '%s\n' 'Changing the step to 100.' '' '<<<EDIT Strikes.kt' '<<<<<<< SEARCH' 'val step = 50' '=======' 'val step = 100' '>>>>>>> REPLACE' '>>>'; exit 0
+elif [[ "$p" == *"critics just spoke about your code change"* ]]; then
+  printf '%s\n' 'Good point, B, I added a test.' '===' 'Step is 100 and tested.' '' '<<<NEW StrikesTest.kt' 'test step 100' '>>>'; exit 0
+elif [[ "$p" == *"a critic in a small council"* ]]; then
   case $mode in
     garbage) echo "I think it is fine overall."; exit 0;;
     fail) echo "Error: login required" >&2; exit 1;;

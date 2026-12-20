@@ -42,3 +42,6 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-20 | Reviews carry a spoken `message`; revisions are `reply` + `===` + answer | user wants a human conversation, not labels; severities stay in JSON for convergence |
 | 2026-12-20 | Staged review (first / later / final) + architect's final fix when objections remain | user wants agreement every time; critics kept adding nitpicks; final fix is labelled honestly (resolved, not CONVERGED) and uses the budget's unused clarify slot |
 | 2026-12-20 | Markwon 4.6.2 (core, tables, strikethrough) for Markdown | home-made renderer showed raw tables and *italics*; Markwon is native TextView spans (no WebView) |
+| 2026-12-20 | Repo mode via text edits (SEARCH/REPLACE), applied by Python on a branch; push/PR only on the user's tap | keeps the no-tools security model; user chose 'read and change code' |
+| 2026-12-20 | GitHub via `gh` (Debian 2.23) as registry `kind: tool` | device-code sign-in with gh's own OAuth app; no app registration; tools never join the council |
+| 2026-12-20 | Usage from CLI JSON only (tokens, Codex rate_limits); 'not reported' otherwise | user asked for usage and remaining; no guessing |

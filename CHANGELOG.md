@@ -3,6 +3,18 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.9.0 — 2026-12-20
+
+- **Repo mode.** Sign in to GitHub in Settings (GitHub CLI, browser + one-time code), connect a repo to a project.
+  For each request the architect reads the project's docs and file list, picks the files it needs, and proposes
+  exact SEARCH/REPLACE edits. The app applies them on a branch `illuminati/<run>` (all or nothing, never outside
+  the repo or in .git); critics review the real diff; the debate continues as before. In the answer: files
+  changed, View diff (coloured), Push branch, Create pull request (each asks first). Build/CI/config files are
+  flagged. One change at a time per repo. The models still have no tools: they only read and write text.
+- **Usage.** Home shows today's calls and tokens per model, and "% left" of plan limits where the model reports
+  them (with reset time); otherwise "not reported".
+- Safety tests also try to print the GitHub token; sign-in output hides GitHub tokens.
+
 ## 0.8.2 — 2026-12-20
 
 - Answers are rendered with Markwon (full Markdown): real tables, italics, quotes, code blocks, links;

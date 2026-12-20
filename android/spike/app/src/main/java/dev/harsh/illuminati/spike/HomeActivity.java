@@ -70,7 +70,7 @@ import java.util.regex.Pattern;
 /** The app: projects -> chats -> a chat with the council. Settings (setup, sign-in, safety tests) is MainActivity. */
 public class HomeActivity extends Activity implements Council.Listener {
 
-    private enum Screen { PROJECTS, PROJECT, CHAT }
+    private enum Screen { PROJECTS, PROJECT, CHAT, DIFF }
 
     private static final String[] SUGGESTIONS = {
             "Plan a 3-day budget trip to Udaipur",
@@ -92,6 +92,7 @@ public class HomeActivity extends Activity implements Council.Listener {
     private TextView sendBtn, modePill;
     private EditText input;
     private boolean focusInput;
+    private JSONObject diffMsg;  // the final message whose code change the diff screen shows
 
     @Override
     protected void onCreate(Bundle b) {
@@ -125,7 +126,8 @@ public class HomeActivity extends Activity implements Council.Listener {
 
     @Override
     public void onBackPressed() {
-        if (screen == Screen.CHAT) go(Screen.PROJECT);
+        if (screen == Screen.DIFF) go(Screen.CHAT);
+        else if (screen == Screen.CHAT) go(Screen.PROJECT);
         else if (screen == Screen.PROJECT) go(Screen.PROJECTS);
         else super.onBackPressed();
     }
@@ -152,6 +154,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         switch (screen) {
             case PROJECT: v = projectScreen(); break;
             case CHAT: v = chatScreen(); break;
+            case DIFF: v = diffMsg == null ? chatScreen() : diffScreen(); break;
             default: v = projectsScreen();
         }
         frame.addView(v);
@@ -224,6 +227,8 @@ public class HomeActivity extends Activity implements Council.Listener {
             page.addView(gap(cc, 12, 0));
         }
 
+        if (!on.isEmpty()) page.addView(gap(usageCard(councilOrder(on)), 12, 0));
+
         LinearLayout head = row();
         head.setPadding(dp(4), dp(26), dp(4), dp(10));
         head.addView(label("PROJECTS"), weight());
@@ -249,6 +254,89 @@ public class HomeActivity extends Activity implements Council.Listener {
         }
         page.addView(list);
         return scroll(page);
+    }
+
+    /** Today's calls and tokens per model, and how much of the plan is left where the model reports it. */
+    private View usageCard(List<String> ids) {
+        LinearLayout c = card(20);
+        c.addView(label("USAGE TODAY"));
+        for (String id : ids) {
+            JSONObject u = store.usage(id);
+            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+            boolean fresh = today.equals(u.optString("day"));
+            int calls = fresh ? u.optInt("calls") : 0;
+            long tokens = fresh ? u.optLong("input") + u.optLong("output") : 0;
+            LinearLayout r = row();
+            r.setPadding(0, dp(12), 0, 0);
+            r.setGravity(Gravity.TOP);
+            r.addView(Theme.avatar(this, nice(id), color(id), 28), new LinearLayout.LayoutParams(dp(28), dp(28)));
+            LinearLayout col = column();
+            col.setPadding(dp(12), 0, 0, 0);
+            LinearLayout top = row();
+            top.addView(sans(nice(id), 14.5f, TEXT, Theme.sansMedium()), weight());
+            top.addView(sans(calls + (calls == 1 ? " call" : " calls") + (tokens > 0 ? "  \u00B7  " + compact(tokens) + " tokens" : ""),
+                    12.5f, MUTED, Theme.sans()));
+            col.addView(top);
+            JSONArray lim = u.optJSONArray("limits");
+            if (lim != null && lim.length() > 0) {
+                for (int i = 0; i < lim.length(); i++) {
+                    JSONObject l = lim.optJSONObject(i);
+                    double used = l.optDouble("used_percent", -1);
+                    if (used < 0) continue;
+                    int left = (int) Math.max(0, Math.round(100 - used));
+                    col.addView(gap(limitBar(left, windowName(l.optInt("window_minutes")) + ": " + left + "% left"
+                            + resetText(l.opt("resets_at"))), 8, 0));
+                }
+                long ageMin = (System.currentTimeMillis() - u.optLong("limitsAt")) / 60000;
+                if (ageMin >= 1) col.addView(gap(sans("as of " + (ageMin < 60 ? ageMin + " min" : ageMin / 60 + " h") + " ago",
+                        11.5f, MUTED, Theme.sans()), 3, 0));
+            } else {
+                col.addView(gap(sans("Plan limit: not reported by " + nice(id), 12, MUTED, Theme.sans()), 3, 0));
+            }
+            r.addView(col, weight());
+            c.addView(r);
+        }
+        return c;
+    }
+
+    private View limitBar(int leftPercent, String label) {
+        LinearLayout col = column();
+        col.addView(sans(label, 12, leftPercent < 15 ? RED : leftPercent < 40 ? ORANGE : SOFT, Theme.sans()));
+        FrameLayout track = new FrameLayout(this);
+        track.setBackground(Theme.rounded(this, SURFACE2, 0, 3));
+        View fill = new View(this);
+        fill.setBackground(Theme.rounded(this, leftPercent < 15 ? RED : leftPercent < 40 ? ORANGE : GREEN, 0, 3));
+        track.addView(fill, new FrameLayout.LayoutParams(0, dp(5)));
+        track.addOnLayoutChangeListener((v, l, t, r2, b, ol, ot, or, ob) -> {
+            int w = Math.round((r2 - l) * leftPercent / 100f);
+            if (fill.getLayoutParams().width != w) { fill.getLayoutParams().width = w; fill.post(fill::requestLayout); }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(5));
+        lp.topMargin = dp(4);
+        col.addView(track, lp);
+        return col;
+    }
+
+    private static String windowName(int minutes) {
+        if (minutes <= 0) return "Plan limit";
+        if (minutes % 10080 == 0) return minutes / 10080 == 1 ? "Weekly limit" : (minutes / 10080) + "-week limit";
+        if (minutes % 1440 == 0) return minutes / 1440 == 1 ? "Daily limit" : (minutes / 1440) + "-day limit";
+        if (minutes % 60 == 0) return (minutes / 60) + "-hour limit";
+        return minutes + "-minute limit";
+    }
+
+    private static String resetText(Object resetsAt) {
+        if (!(resetsAt instanceof Number)) return "";
+        long v = ((Number) resetsAt).longValue();
+        long when = v > 1_000_000_000L ? v * 1000 : System.currentTimeMillis() + v * 1000;  // epoch s or seconds-from-now
+        if (when < System.currentTimeMillis()) return "";
+        return "  \u00B7  resets " + DateUtils.getRelativeTimeSpanString(when, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+    }
+
+    private static String compact(long n) {
+        if (n >= 1_000_000) return String.format(java.util.Locale.US, "%.1fM", n / 1e6);
+        if (n >= 1_000) return String.format(java.util.Locale.US, "%.1fk", n / 1e3);
+        return Long.toString(n);
     }
 
     private String greeting() {
@@ -333,6 +421,8 @@ public class HomeActivity extends Activity implements Council.Listener {
         quote.addView(it, weight());
         quote.setOnClickListener(v -> editProject(p));
         page.addView(quote);
+
+        page.addView(gap(codeCard(p), 16, 0));
 
         page.addView(gap(pill("+   New chat", true, v -> {
             chatId = store.newChat(projectId).optString("id");
@@ -596,9 +686,11 @@ public class HomeActivity extends Activity implements Council.Listener {
             body.setTextIsSelectable(true);
             b.addView(gap(body, 12, 0));
         }
+        JSONObject repo = f.optJSONObject("repo");
+        if (repo != null) b.addView(gap(codeChangeBlock(f, repo), 14, 0));
         LinearLayout actions = row();
         actions.setPadding(0, dp(14), 0, 0);
-        if (!answer.isEmpty()) {
+        if (!answer.isEmpty() && repo == null) {
             actions.addView(smallPill("Copy", v -> {
                 ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("answer", answer));
                 toast("Copied");
@@ -656,6 +748,257 @@ public class HomeActivity extends Activity implements Council.Listener {
         }
     }
 
+    // ================= code: repo connection, change summary, diff =================
+
+    private View codeCard(JSONObject p) {
+        LinearLayout c = card(20);
+        String pid = p.optString("id");
+        if (p.optString("repo").isEmpty()) {
+            c.addView(sans("Code", 12, MUTED, Theme.sansMedium()));
+            c.addView(gap(sans("Connect a GitHub repo and the council can read your code and propose changes. "
+                    + "Nothing is pushed without your OK.", 14, SOFT, Theme.sans()), 6, 12));
+            c.addView(pill("Connect a GitHub repo", false, v -> connectRepo(pid)));
+            return c;
+        }
+        LinearLayout r = row();
+        TextView mark = sans("</>", 13, GOLD, Theme.sansBold());
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(Theme.rounded(this, GOLD_DIM, 0, 10));
+        r.addView(mark, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        LinearLayout t = column();
+        t.setPadding(dp(12), 0, 0, 0);
+        t.addView(sans(p.optString("repo"), 15, TEXT, Theme.sansMedium()));
+        t.addView(gap(sans("Branch " + p.optString("branch", "main") + "  \u00B7  the council can read and change it",
+                12.5f, MUTED, Theme.sans()), 2, 0));
+        r.addView(t, weight());
+        c.addView(r);
+        LinearLayout acts = row();
+        acts.setPadding(0, dp(12), 0, 0);
+        acts.addView(smallPill("Pull latest", v -> {
+            toast("Pulling the latest code\u2026");
+            council.repoCommand(res -> toast(res.optBoolean("ok") ? "Up to date: " + res.optString("head")
+                    : "Couldn't pull: " + res.optString("error")), "pull", p.optString("repoPath"));
+        }));
+        acts.addView(smallPill("Disconnect", v -> dialog().setTitle("Disconnect " + p.optString("repo") + "?")
+                .setMessage("The council stops reading this repo. The copy on the phone stays; connect again to reuse it.")
+                .setPositiveButton("Disconnect", (d, w) -> { store.setRepo(pid, null, null, null); show(false); })
+                .setNegativeButton("Cancel", null).show()));
+        c.addView(acts);
+        return c;
+    }
+
+    private void connectRepo(String pid) {
+        toast("Checking GitHub\u2026");
+        council.shell("gh auth status -h github.com >/dev/null 2>&1 && gh repo list --limit 200 --json nameWithOwner "
+                + "--jq '.[].nameWithOwner'", res -> {
+            if (res.optInt("rc") != 0) {
+                dialog().setTitle("Sign in to GitHub first")
+                        .setMessage("Open Settings, set up the runtime if asked (it adds GitHub), then tap \u201CSign in to GitHub\u201D.")
+                        .setPositiveButton("Open Settings", (d, w) -> startActivity(new Intent(this, MainActivity.class)))
+                        .setNegativeButton("Cancel", null).show();
+                return;
+            }
+            JSONArray lines = res.optJSONArray("lines");
+            List<String> repos = new ArrayList<>();
+            for (int i = 0; lines != null && i < lines.length(); i++) {
+                String l = lines.optString(i).trim();
+                if (l.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) repos.add(l);
+            }
+            repos.add(0, "Type owner/repo\u2026");
+            dialog().setTitle("Which repo?").setItems(repos.toArray(new String[0]), (d, i) -> {
+                if (i > 0) { cloneRepo(pid, repos.get(i)); return; }
+                EditText e = field("owner/repo", false);
+                LinearLayout box = column();
+                box.setPadding(dp(22), dp(8), dp(22), 0);
+                box.addView(e);
+                dialog().setTitle("GitHub repo").setView(box).setPositiveButton("Connect", (d2, w) -> {
+                    String name = e.getText().toString().trim();
+                    if (name.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) cloneRepo(pid, name);
+                    else toast("Use the form owner/repo");
+                }).setNegativeButton("Cancel", null).show();
+            }).show();
+        });
+    }
+
+    private void cloneRepo(String pid, String name) {
+        String path = "/root/repos/" + pid.replaceAll("[^A-Za-z0-9-]", "");
+        AlertDialog wait = dialog().setTitle("Downloading " + name).setMessage("This takes a moment for big repos\u2026")
+                .setCancelable(false).show();
+        council.shell("rm -rf '" + path + "' && mkdir -p /root/repos", r0 -> council.repoCommand(res -> {
+            wait.dismiss();
+            if (res.optBoolean("ok")) {
+                store.setRepo(pid, name, path, res.optString("branch", "main"));
+                toast("Connected " + name);
+                show(false);
+            } else {
+                dialog().setTitle("Couldn't download " + name).setMessage(res.optString("error"))
+                        .setPositiveButton("OK", null).show();
+            }
+        }, "clone", name, path));
+    }
+
+    private View filesLine(JSONArray files) {
+        int n = files == null ? 0 : files.length();
+        int add = 0, del = 0;
+        for (int i = 0; i < n; i++) {
+            add += parseIntSafe(files.optJSONObject(i).optString("added"));
+            del += parseIntSafe(files.optJSONObject(i).optString("removed"));
+        }
+        SpannableStringBuilder sb = new SpannableStringBuilder(n + (n == 1 ? " file changed   " : " files changed   "));
+        int s0 = sb.length();
+        sb.append("+").append(String.valueOf(add));
+        sb.setSpan(new ForegroundColorSpan(GREEN), s0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.append("  ");
+        int s1 = sb.length();
+        sb.append("\u2212").append(String.valueOf(del));
+        sb.setSpan(new ForegroundColorSpan(RED), s1, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView t = sans("", 12.5f, MUTED, Theme.sansMedium());
+        t.setText(sb);
+        return t;
+    }
+
+    private static int parseIntSafe(String s) {
+        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return 0; }
+    }
+
+    /** Inside the council answer: the files changed, View diff, Push, Open pull request. */
+    private View codeChangeBlock(JSONObject f, JSONObject repo) {
+        LinearLayout box = column();
+        box.setPadding(dp(14), dp(12), dp(14), dp(12));
+        box.setBackground(Theme.rounded(this, BG, HAIR, 14));
+        JSONArray files = repo.optJSONArray("files");
+        int n = files == null ? 0 : files.length();
+        if (n == 0) {
+            box.addView(sans("No code change was needed.", 13.5f, MUTED, Theme.sans()));
+            return box;
+        }
+        box.addView(filesLine(files));
+        boolean sensitive = false;
+        for (int i = 0; i < n; i++) {
+            JSONObject fi = files.optJSONObject(i);
+            sensitive |= fi.optBoolean("sensitive");
+            TextView t = sans((fi.optBoolean("sensitive") ? "\u26A0 " : "") + fi.optString("path"), 12.5f,
+                    fi.optBoolean("sensitive") ? ORANGE : SOFT, Theme.sans());
+            t.setTypeface(Typeface.MONOSPACE);
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.START);
+            box.addView(gap(t, 6, 0));
+        }
+        if (sensitive) box.addView(gap(sans("\u26A0 marks build, CI or config files. Check those closely before pushing.",
+                12, ORANGE, Theme.sans()), 8, 0));
+        String branch = repo.optString("branch");
+        String pr = f.optString("pr");
+        boolean pushed = f.optBoolean("pushed");
+        LinearLayout acts = row();
+        acts.setPadding(0, dp(12), 0, 0);
+        acts.addView(smallPill("View diff", v -> { diffMsg = f; go(Screen.DIFF); }));
+        if (!pr.isEmpty()) {
+            acts.addView(smallPill("Open pull request \u2197", v -> startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pr)))));
+        } else if (pushed) {
+            acts.addView(smallPill("Create pull request", v -> createPr(f, repo)));
+        } else {
+            acts.addView(smallPill("Push branch", v -> pushChange(f, repo)));
+        }
+        box.addView(acts);
+        TextView st = sans(!pr.isEmpty() ? "Pull request open" : pushed ? "Pushed to " + branch : "On the phone only, branch " + branch,
+                12, pushed ? GREEN : MUTED, Theme.sans());
+        box.addView(gap(st, 8, 0));
+        return box;
+    }
+
+    private void pushChange(JSONObject f, JSONObject repo) {
+        JSONObject p = store.projectOfChat(chatId);
+        if (p == null || p.optString("repoPath").isEmpty()) { toast("This project has no repo connected."); return; }
+        String branch = repo.optString("branch");
+        String title = clip(firstLine(f.optString("final")), 70);
+        dialog().setTitle("Push to GitHub?")
+                .setMessage("Commits the change and pushes branch " + branch + " to " + p.optString("repo")
+                        + ". Your main branch is not touched.")
+                .setPositiveButton("Push", (d, w) -> {
+                    toast("Pushing\u2026");
+                    long at = f.optLong("at");
+                    council.repoCommand(res -> {
+                        if (res.optBoolean("ok")) { store.patchMessage(chatId, at, "pushed", true); toast("Pushed " + branch); }
+                        else dialog().setTitle("Push failed").setMessage(res.optString("error")).setPositiveButton("OK", null).show();
+                        renderMessages(false);
+                    }, "push", p.optString("repoPath"), branch, title.isEmpty() ? "Change from the Illuminati council" : title);
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void createPr(JSONObject f, JSONObject repo) {
+        JSONObject p = store.projectOfChat(chatId);
+        if (p == null) return;
+        String branch = repo.optString("branch");
+        String title = clip(firstLine(f.optString("final")), 70);
+        String body = f.optString("final") + "\n\n---\nProposed and reviewed by the Illuminati council ("
+                + stateWords(f) + ").";
+        dialog().setTitle("Open a pull request?")
+                .setMessage("Opens a pull request from " + branch + " into " + p.optString("branch", "main") + " on " + p.optString("repo") + ".")
+                .setPositiveButton("Open PR", (d, w) -> {
+                    long at = f.optLong("at");
+                    council.repoCommand(res -> {
+                        if (res.optBoolean("ok")) { store.patchMessage(chatId, at, "pr", res.optString("url")); toast("Pull request opened"); }
+                        else dialog().setTitle("Couldn't open the PR").setMessage(res.optString("error")).setPositiveButton("OK", null).show();
+                        renderMessages(false);
+                    }, "pr", p.optString("repoPath"), branch, title.isEmpty() ? "Change from the Illuminati council" : title, body);
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private static String firstLine(String s) {
+        for (String l : s.split("\n")) {
+            String t = l.replaceAll("^[#*\\s-]+", "").trim();
+            if (!t.isEmpty()) return t;
+        }
+        return "";
+    }
+
+    private static String stateWords(JSONObject f) {
+        return "CONVERGED".equals(f.optString("state")) ? "all critics agreed"
+                : f.optBoolean("resolved") ? "last points worked in by the architect" : "not fully agreed";
+    }
+
+    private View diffScreen() {
+        LinearLayout root = column();
+        LinearLayout bar = row();
+        bar.setPadding(dp(16), dp(12), dp(16), dp(10));
+        bar.addView(iconButton("\u2039", v -> go(Screen.CHAT)));
+        JSONObject repo = diffMsg.optJSONObject("repo");
+        TextView title = sans("Changes  \u00B7  " + (repo == null ? "" : repo.optString("branch")), 15, TEXT, Theme.sansMedium());
+        title.setPadding(dp(12), 0, 0, 0);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(title, weight());
+        root.addView(bar);
+        String diff = repo == null ? "" : repo.optString("diff");
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        for (String line : diff.split("\n")) {
+            int st = sb.length();
+            sb.append(line.isEmpty() ? " " : line).append('\n');
+            int fg = SOFT, bg = 0;
+            if (line.startsWith("diff --git")) { fg = GOLD; }
+            else if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("index ")) { fg = MUTED; }
+            else if (line.startsWith("@@")) { fg = Theme.MUTED; bg = Theme.SURFACE2; }
+            else if (line.startsWith("+")) { fg = GREEN; bg = GREEN_DIM; }
+            else if (line.startsWith("-")) { fg = RED; bg = RED_DIM; }
+            sb.setSpan(new ForegroundColorSpan(fg), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (bg != 0) sb.setSpan(new BackgroundColorSpan(bg), st, sb.length() - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        TextView code = sans("", 12, SOFT, Theme.sans());
+        code.setTypeface(Typeface.MONOSPACE);
+        code.setText(sb.length() == 0 ? "No changes." : sb);
+        code.setHorizontallyScrolling(true);
+        code.setTextIsSelectable(true);
+        code.setPadding(dp(16), dp(8), dp(16), dp(24));
+        android.widget.HorizontalScrollView h = new android.widget.HorizontalScrollView(this);
+        h.addView(code);
+        ScrollView v = new ScrollView(this);
+        v.addView(h);
+        root.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return root;
+    }
+
     private View roundDivider(String label) {
         LinearLayout r = row();
         r.setPadding(0, dp(6), 0, dp(14));
@@ -692,7 +1035,9 @@ public class HomeActivity extends Activity implements Council.Listener {
         SpannableStringBuilder hd = new SpannableStringBuilder(m.optString("name"));
         hd.setSpan(new Theme.FontSpan(Theme.sansBold()), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         hd.setSpan(new ForegroundColorSpan(TEXT), 0, hd.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        String what = "draft".equals(kind) ? "first draft" : "revision".equals(kind) ? "revised the answer" : "";
+        boolean code = m.has("files") || "scout".equals(kind);
+        String what = "scout".equals(kind) ? "reading the project" : "draft".equals(kind) ? (code ? "first change" : "first draft")
+                : "revision".equals(kind) ? (code ? "updated the change" : "revised the answer") : "";
         if (!what.isEmpty()) hd.append("  \u00B7  ").append(what);
         col.addView(sans("", 12.5f, MUTED, Theme.sans()));
         ((TextView) col.getChildAt(0)).setText(hd);
@@ -728,9 +1073,23 @@ public class HomeActivity extends Activity implements Council.Listener {
                 t.setTextIsSelectable(true);
                 bubble.addView(t);
             }
-            bubble.addView(gap(answerPreview("Revised answer", m.optString("text")), reply.isEmpty() ? 0 : 10, 0));
+            bubble.addView(gap(answerPreview(code ? "Updated plan" : "Revised answer", m.optString("text")), reply.isEmpty() ? 0 : 10, 0));
+            if (code) bubble.addView(gap(filesLine(m.optJSONArray("files")), 8, 0));
+        } else if ("scout".equals(kind)) {
+            TextView t = sans(m.optString("text"), 14.5f, TEXT, Theme.sans());
+            t.setLineSpacing(dp(1), 1.2f);
+            bubble.addView(t);
+            JSONArray fs = m.optJSONArray("files");
+            if (fs != null && fs.length() > 0) {
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < fs.length(); i++) b.append(i == 0 ? "" : "\n").append(fs.optString(i));
+                TextView list = sans(b.toString(), 12.5f, MUTED, Theme.sans());
+                list.setTypeface(Typeface.MONOSPACE);
+                bubble.addView(gap(list, 8, 0));
+            }
         } else {
             bubble.addView(answerPreview(null, m.optString("text")));
+            if (code) bubble.addView(gap(filesLine(m.optJSONArray("files")), 8, 0));
         }
         col.addView(gap(bubble, 5, 0));
         r.addView(col, weight());

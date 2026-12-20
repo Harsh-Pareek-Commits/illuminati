@@ -65,3 +65,4 @@ Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move
 - `android/.../MainActivity.java` — now "Settings": setup, sign-in, safety tests, diagnostics.
 - `android/.../Theme.java` — palette, fonts (assets/fonts: Inter, Source Serif 4), avatars; used by HomeActivity and Settings.
 - `android/.../Md.java` — Markwon setup (theme, tables, serif bold/italic). `Theme.FontSpan` is shared.
+- `backend/illuminati/repo.py` — repo mode: docs/tree/file bundle for prompts, edit-block parse + safe all-or-nothing apply, branch + diff, CLI (clone/pull/push/pr) used by the app via `Council.repoCommand`.

@@ -150,6 +150,50 @@
       ],
       "logout": "/opt/illuminati/with-keyring agy logout; rm -f ~/.config/illuminati/antigravity_signed_in",
       "color": "#4C8DF6"
+    },
+    {
+      "id": "github",
+      "kind": "tool",
+      "name": "GitHub",
+      "account": "GitHub account (for repo projects)",
+      "version": "2.23.0",
+      "install": "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends gh git >/dev/null",
+      "install_note": "GitHub CLI from Debian bookworm. Only the app uses it (clone, pull, push, pull requests); it never takes part in the council, and the safety tests check that no model can print its token.",
+      "command": [
+        "gh"
+      ],
+      "version_command": [
+        "gh",
+        "--version"
+      ],
+      "login_command": [
+        "gh",
+        "auth",
+        "login",
+        "-h",
+        "github.com",
+        "-p",
+        "https",
+        "-w"
+      ],
+      "login_env": {
+        "BROWSER": "true"
+      },
+      "login_auto_enter": [
+        "Press Enter to open",
+        "Authenticate Git with your GitHub credentials"
+      ],
+      "login_check": [
+        "gh",
+        "auth",
+        "status",
+        "-h",
+        "github.com"
+      ],
+      "logout": "gh auth logout -h github.com",
+      "cost": "free",
+      "color": "#8B949E",
+      "focus": ""
     }
   ]
 }

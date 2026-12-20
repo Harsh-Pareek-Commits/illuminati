@@ -70,7 +70,7 @@ dependencies {
 }
 
 tasks.register('copyCouncil', Copy) {
-    from('../../../backend/illuminati') { include 'engine.py', 'budget.py', 'states.py' }
+    from('../../../backend/illuminati') { include 'engine.py', 'budget.py', 'states.py', 'repo.py' }
     into("$buildDir/generated/councilAssets/council/illuminati")
 }
 preBuild.dependsOn 'copyCouncil'
