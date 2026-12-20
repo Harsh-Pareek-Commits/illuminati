@@ -65,12 +65,11 @@ Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move
 - `android/.../MainActivity.java` — now "Settings": setup, sign-in, safety tests, diagnostics.
 - `android/.../Theme.java` — two palettes (Black default, Warm) chosen in Settings → Appearance (`theme` setting), fonts (assets/fonts: Inter, Source Serif 4), avatars, `icon()`; used by every screen.
 - `android/.../Logo.java` — the woven triangle-and-eye mark drawn in code (same geometry and crossing trims as `res/drawable/ic_launcher_foreground.xml`), bare or on its tile.
-- `android/.../Gauge.java` — ring drawable for "% left" of a plan limit (Home → Usage).
-- HomeActivity also holds the side menu (`openDrawer`: Projects and Chats by last use, each its own ScrollView), the brief (`briefCard`) and usage rings (`usageSection`, `ring`).
+- HomeActivity also holds the side menu (`openDrawer`: Projects and Chats by last use, each its own ScrollView), the brief (`briefCard`) and usage rows (`usageSection`, `limitRow`, `resetLine`, `tightestLimit`).
 - `res/drawable/ic_launcher_{foreground,background,monochrome}.xml` — adaptive launcher icon layers (gold gradients via `aapt:attr`).
 - `android/.../Icons.java` — line icons drawn in code on a 24-unit grid (back, settings, send, stop, sync, code, branch, copy, share…).
 - `android/.../Md.java` — Markwon setup (theme, tables, serif bold/italic). `Theme.FontSpan` is shared.
 - `backend/illuminati/repo.py` — repo mode: docs/tree/file bundle for prompts, edit-block parse + safe all-or-nothing apply, branch + diff, CLI (clone/sync/push/pr) used by the app. `sync` = fetch + fast-forward that never moves local work (tests: `tests/test_repo_sync.py`).
 - `android/.../Council.java` also syncs repos: `syncRepo` (HomeActivity's 2-minute ticker while open), `syncNow` (one per repo at a time), `pullFirst` before every code chat.
-- `backend/illuminati/usage.py` — plan + limits per model from its own tool; JSON line per model; parsers tested in `tests/test_usage.py`.
+- `backend/illuminati/usage.py` — plan + limits per model from its own tool, tidied (`tidy_limits`: same names/order, `parse_reset` turns reset text into a time); JSON line per model; parsers tested in `tests/test_usage.py`.
 - Plug-and-play models: Settings → Council models (`MainActivity.buildModelsCard`, `editModel`); `Runtime.writeRegistry` writes the merged registry to `/opt/illuminati/models.json`; `engine.usable`/`fingerprint` (fail closed; same fingerprint in `safety_tests.py`); tests in `backend/tests/test_model_plugins.py`.

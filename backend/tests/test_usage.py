@@ -56,3 +56,37 @@ def test_antigravity_labels_are_tidy():
 def test_claude_commands_never_send_text_and_enter_together():
     for _, keys in U.CLAUDE_STEPS:
         assert keys in ("\r", "\x1b") or "\r" not in keys
+
+
+def test_reset_text_becomes_a_time():
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 20, 12, 25, tzinfo=timezone.utc).timestamp()
+    at = U.parse_reset("Resets 1:20pm (UTC) · 4h 3m of 5h", now)
+    assert datetime.fromtimestamp(at, timezone.utc) == datetime(2026, 12, 20, 13, 20, tzinfo=timezone.utc)
+    at = U.parse_reset("Resets Dec 27, 7am (UTC) · day 1 of 7", now)
+    assert datetime.fromtimestamp(at, timezone.utc) == datetime(2026, 12, 27, 7, 0, tzinfo=timezone.utc)
+    at = U.parse_reset("Resets 9am (UTC)", now)  # already past today: tomorrow
+    assert datetime.fromtimestamp(at, timezone.utc) == datetime(2026, 12, 21, 9, 0, tzinfo=timezone.utc)
+    assert U.parse_reset("Resets soon", now) is None
+    assert U.parse_reset("Resets 1:20pm (Not/A_Zone)", now) is None
+
+
+def test_limits_get_the_same_names_and_order_for_every_model():
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 20, 12, 25, tzinfo=timezone.utc).timestamp()
+    rows = U.tidy_limits([
+        {"name": "Current week (all models)", "left": 92, "resets_at": None, "detail": "Resets Dec 27, 7am (UTC) · day 1 of 7"},
+        {"name": "Current week (Opus)", "left": 80, "resets_at": None, "detail": ""},
+        {"name": "Current session", "left": 49, "resets_at": None, "detail": "Resets 1:20pm (UTC) · 4h 3m of 5h"},
+    ], now)
+    assert [r["name"] for r in rows] == ["5-hour limit", "Weekly limit", "Weekly · Opus"]
+    assert rows[0]["resets_at"] and rows[0]["detail"] == ""
+    assert U.tidy_limits([{"name": "Weekly limit", "left": 96, "resets_at": 1}, {"name": "5-hour limit", "left": 100, "resets_at": 2}],
+                         now)[0]["name"] == "5-hour limit"
+
+
+def test_tidy_keeps_what_each_bucket_is_for():
+    rows = U.tidy_limits([{"name": "GPT-5 Codex · Weekly limit", "left": 70, "resets_at": 5},
+                          {"name": "GPT-5 Codex · 5-hour limit", "left": 10, "resets_at": 4},
+                          {"name": "5-hour limit", "left": 0, "resets_at": 3}])
+    assert [r["name"] for r in rows] == ["5-hour · GPT-5 Codex", "5-hour limit", "Weekly · GPT-5 Codex"]
