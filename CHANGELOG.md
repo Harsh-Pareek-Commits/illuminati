@@ -3,6 +3,18 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.13.0 — 2026-12-20
+
+- **Your logo.** The mark from your reference: a triangle woven through an eye around a ring pupil, stone-white
+  on black. App icon, themed icon and in-app logo all use the same geometry (crossings drawn over/under).
+- **Side menu (☰ on Home).** New chat, then Projects and Chats, each sorted last used on top and each scrolling
+  on its own; Settings at the bottom. The open chat or project is highlighted.
+- **Home is now a brief.** Greeting, a short brief made on the phone (what's running, where you left off, repos
+  following GitHub, models near their limit, totals) with Continue, a New chat button (tap "in …" to pick the
+  project), idea chips, then Usage.
+- **New usage look.** One card per model: plan chip, calls and tokens today, and a ring for each limit with
+  % left in the middle, its name and when it resets (green, orange under 40%, red under 15%).
+
 ## 0.12.0 — 2026-12-20
 
 - **New logo and app icon.** Three gold strokes (the three models) form an open triangle around one eye (one

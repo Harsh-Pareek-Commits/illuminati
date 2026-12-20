@@ -64,7 +64,9 @@ Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move
 - `android/.../Council.java` — app-wide runner; one engine process per chat; saves events as messages.
 - `android/.../MainActivity.java` — now "Settings": setup, sign-in, safety tests, diagnostics.
 - `android/.../Theme.java` — two palettes (Black default, Warm) chosen in Settings → Appearance (`theme` setting), fonts (assets/fonts: Inter, Source Serif 4), avatars, `icon()`; used by every screen.
-- `android/.../Logo.java` — the Illuminati mark drawn in code (same geometry as `res/drawable/ic_launcher_foreground.xml`), bare or on its tile.
+- `android/.../Logo.java` — the woven triangle-and-eye mark drawn in code (same geometry and crossing trims as `res/drawable/ic_launcher_foreground.xml`), bare or on its tile.
+- `android/.../Gauge.java` — ring drawable for "% left" of a plan limit (Home → Usage).
+- HomeActivity also holds the side menu (`openDrawer`: Projects and Chats by last use, each its own ScrollView), the brief (`briefCard`) and usage rings (`usageSection`, `ring`).
 - `res/drawable/ic_launcher_{foreground,background,monochrome}.xml` — adaptive launcher icon layers (gold gradients via `aapt:attr`).
 - `android/.../Icons.java` — line icons drawn in code on a 24-unit grid (back, settings, send, stop, sync, code, branch, copy, share…).
 - `android/.../Md.java` — Markwon setup (theme, tables, serif bold/italic). `Theme.FontSpan` is shared.

@@ -163,7 +163,8 @@ public class HomeActivity extends Activity implements Council.Listener {
 
     @Override
     public void onBackPressed() {
-        if (screen == Screen.DIFF) go(Screen.CHAT);
+        if (drawer != null) closeDrawer(null);
+        else if (screen == Screen.DIFF) go(Screen.CHAT);
         else if (screen == Screen.CHAT) go(Screen.PROJECT);
         else if (screen == Screen.PROJECT) go(Screen.PROJECTS);
         else super.onBackPressed();
@@ -186,6 +187,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         if (screen == Screen.PROJECT && store.project(projectId) == null) screen = Screen.PROJECTS;
         stopPulses();
         frame.removeAllViews();
+        drawer = null;
         syncLabels.clear();
         msgList = null;
         View v;
@@ -207,39 +209,40 @@ public class HomeActivity extends Activity implements Council.Listener {
 
     private View projectsScreen() {
         FrameLayout stage = new FrameLayout(this);
-        // A soft gold light behind the top of the page.
         View glow = new View(this);
         GradientDrawable light = new GradientDrawable();
         light.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         light.setGradientCenter(0.5f, 0f);
-        light.setGradientRadius(dp(300));
-        light.setColors(new int[]{(Theme.GOLD & 0x00FFFFFF) | 0x2E000000, 0x00000000});
+        light.setGradientRadius(dp(320));
+        light.setColors(new int[]{(Theme.TEXT & 0x00FFFFFF) | 0x14000000, 0x00000000});
         glow.setBackground(light);
-        stage.addView(glow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)));
+        stage.addView(glow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360)));
 
         LinearLayout page = column();
-        page.setPadding(dp(20), dp(14), dp(20), dp(36));
+        page.setPadding(dp(18), dp(12), dp(18), dp(36));
         stage.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout bar = row();
+        bar.addView(iconButton(Icons.Kind.MENU, v -> openDrawer()));
         LinearLayout brand = row();
+        brand.setGravity(Gravity.CENTER);
         ImageView logo = new ImageView(this);
         logo.setImageDrawable(new Logo(false));
-        brand.addView(logo, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        brand.addView(logo, new LinearLayout.LayoutParams(dp(28), dp(28)));
         TextView name = sans("Illuminati", 17, TEXT, Theme.sansBold());
         name.setPadding(dp(8), 0, 0, 0);
-        brand.addView(name, weight());
-        brand.addView(iconButton(Icons.Kind.SETTINGS, v -> startActivity(new Intent(this, MainActivity.class))));
-        page.addView(brand);
-
-        TextView hello = sans(greeting().toUpperCase(java.util.Locale.ROOT), 11.5f, GOLD, Theme.sansBold());
-        hello.setLetterSpacing(0.14f);
-        page.addView(gap(hello, 34, 8));
-        TextView hero = sans("What should the council think about?", 31, TEXT, Theme.serif());
-        hero.setLineSpacing(0, 1.05f);
-        page.addView(gap(hero, 0, 22));
+        brand.addView(name);
+        bar.addView(brand, weight());
+        bar.addView(iconButton(Icons.Kind.SETTINGS, v -> startActivity(new Intent(this, MainActivity.class))));
+        page.addView(bar);
 
         List<String> on = council.enabledModels();
         List<String> order = on.isEmpty() ? new ArrayList<>() : councilOrder(on);
+
+        TextView hello = sans(greeting(), 30, TEXT, Theme.serif());
+        page.addView(gap(hello, 30, 0));
+        page.addView(gap(briefCard(order), 18, 0));
+
         if (on.isEmpty()) {
             LinearLayout c = card(24);
             ImageView mark = new ImageView(this);
@@ -249,150 +252,412 @@ public class HomeActivity extends Activity implements Council.Listener {
             c.addView(gap(sans("Install the models, sign in, and pass the safety tests. It takes about 15 minutes, once.",
                     14, SOFT, Theme.sans()), 6, 16));
             c.addView(pill("Open Settings", true, v -> startActivity(new Intent(this, MainActivity.class))));
-            page.addView(c);
+            page.addView(gap(c, 14, 0));
         } else {
-            LinearLayout ask = column();
-            ask.setPadding(dp(18), dp(18), dp(12), dp(12));
-            ask.setBackground(Theme.rounded(this, SURFACE, Theme.GOLD_LINE, 26));
-            ask.addView(sans("Ask anything, or @mention one model\u2026", 16.5f, MUTED, Theme.sans()));
-            LinearLayout foot = row();
-            foot.setPadding(0, dp(30), 0, 0);
-            foot.addView(avatarStack(order, 26));
-            TextView who = sans(order.size() == 1 ? nice(order.get(0)) + " alone"
-                    : nice(order.get(0)) + " + " + (order.size() - 1) + (order.size() == 2 ? " critic" : " critics"),
-                    12.5f, MUTED, Theme.sansMedium());
-            who.setPadding(dp(10), 0, dp(8), 0);
-            who.setSingleLine(true);
-            who.setEllipsize(TextUtils.TruncateAt.END);
-            foot.addView(who, weight());
-            foot.addView(sendCircle(), new LinearLayout.LayoutParams(dp(42), dp(42)));
-            ask.addView(foot);
-            ask.setOnClickListener(v -> startChat(null));
-            page.addView(ask);
+            JSONObject target = newChatProject();
+            LinearLayout nc = row();
+            nc.setPadding(dp(18), dp(16), dp(14), dp(16));
+            nc.setBackground(Theme.rounded(this, GOLD, 0, 22));
+            ImageView plus = Theme.icon(this, Icons.Kind.PLUS, ON_GOLD);
+            nc.addView(plus, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            LinearLayout t = column();
+            t.setPadding(dp(12), 0, dp(8), 0);
+            t.addView(sans("New chat", 17, ON_GOLD, Theme.sansBold()));
+            TextView in = sans("in " + target.optString("name") + "  \u00B7  tap to change", 12.5f,
+                    Theme.blend(ON_GOLD, GOLD, 0.35f), Theme.sansMedium());
+            in.setSingleLine(true);
+            in.setEllipsize(TextUtils.TruncateAt.END);
+            t.addView(in);
+            nc.addView(t, weight());
+            nc.addView(avatarStack(order, 26));
+            nc.setOnClickListener(v -> startChat(target.optString("id"), null));
+            in.setOnClickListener(v -> pickNewChatProject());
+            page.addView(gap(nc, 14, 0));
 
-            // Ideas to start from: one tap opens a chat with the text ready to send.
             LinearLayout ideas = row();
             for (String s : SUGGESTIONS) {
                 TextView chip = sans(s, 13.5f, SOFT, Theme.sans());
                 chip.setPadding(dp(14), dp(10), dp(14), dp(10));
                 chip.setBackground(Theme.rounded(this, SURFACE, LINE, 18));
-                chip.setOnClickListener(v -> startChat(s));
+                chip.setOnClickListener(v -> startChat(target.optString("id"), s));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 lp.rightMargin = dp(8);
                 ideas.addView(chip, lp);
             }
             android.widget.HorizontalScrollView ideaScroll = new android.widget.HorizontalScrollView(this);
             ideaScroll.setHorizontalScrollBarEnabled(false);
-            ideaScroll.setClipToPadding(false);
             ideaScroll.addView(ideas);
             page.addView(gap(ideaScroll, 12, 0));
-        }
 
-        // Continue: the latest chats from any project.
-        List<JSONObject[]> recent = new ArrayList<>();
-        for (JSONObject p : store.projects())
-            for (JSONObject c : store.chats(p.optString("id"))) if (!store.messages(c.optString("id")).isEmpty()) recent.add(new JSONObject[]{p, c});
-        recent.sort((x, y) -> Long.compare(y[1].optLong("updated"), x[1].optLong("updated")));
-        if (!recent.isEmpty()) {
-            page.addView(gap(sectionHead("Continue", null, null), 32, 10));
-            LinearLayout list = card(22);
-            list.setPadding(0, dp(4), 0, dp(4));
-            for (int i = 0; i < Math.min(3, recent.size()); i++) {
-                JSONObject p = recent.get(i)[0], c = recent.get(i)[1];
-                String id = c.optString("id");
-                if (i > 0) list.addView(divider(70));
-                boolean live = council.isRunning(id);
-                String st = live ? "Debating now" : lastState(id);
-                View r = listRow(iconTile(Icons.Kind.CHAT, live ? GOLD : SOFT, live ? GOLD_DIM : SURFACE2), c.optString("title"),
-                        p.optString("name") + "  \u00B7  " + (st.isEmpty() ? "" : st + "  \u00B7  ") + ago(c.optLong("updated")), live);
-                r.setOnClickListener(v -> { projectId = p.optString("id"); chatId = id; go(Screen.CHAT); });
-                list.addView(r);
-            }
-            page.addView(list);
-        }
-
-        // Projects as a two-column grid of cards.
-        List<JSONObject> ps = store.projects();
-        page.addView(gap(sectionHead("Projects", String.valueOf(ps.size()), v -> editProject(null)), 32, 10));
-        LinearLayout grid = column();
-        for (int i = 0; i < ps.size(); i += 2) {
-            LinearLayout line = new LinearLayout(this);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            for (int k = i; k < i + 2; k++) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-                if (k == i) lp.rightMargin = dp(6); else lp.leftMargin = dp(6);
-                line.addView(k < ps.size() ? projectCard(ps.get(k)) : new View(this), lp);
-            }
-            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) ll.topMargin = dp(12);
-            grid.addView(line, ll);
-        }
-        page.addView(grid);
-
-        if (!on.isEmpty()) {
-            // The council: who designs, who critiques. Tap to choose the architect.
-            page.addView(gap(sectionHead("Your council", null, null), 32, 10));
-            LinearLayout members = row();
-            for (int i = 0; i < order.size(); i++) {
-                String id = order.get(i);
-                LinearLayout m = column();
-                m.setPadding(dp(14), dp(14), dp(14), dp(14));
-                m.setBackground(Theme.rounded(this, SURFACE, i == 0 ? Theme.GOLD_LINE : LINE, 20));
-                m.addView(Theme.avatar(this, nice(id), color(id), 38), new LinearLayout.LayoutParams(dp(38), dp(38)));
-                TextView n = sans(nice(id), 14.5f, TEXT, Theme.sansMedium());
-                n.setSingleLine(true);
-                n.setEllipsize(TextUtils.TruncateAt.END);
-                m.addView(gap(n, 12, 6));
-                TextView role = chip(i == 0 ? "Architect" : "Critic", i == 0 ? GOLD : SOFT, i == 0 ? GOLD_DIM : SURFACE2);
-                m.addView(role, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                m.setOnClickListener(v -> pickArchitect(on));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.rightMargin = dp(10);
-                members.addView(m, lp);
-            }
-            android.widget.HorizontalScrollView memberScroll = new android.widget.HorizontalScrollView(this);
-            memberScroll.setHorizontalScrollBarEnabled(false);
-            memberScroll.addView(members);
-            page.addView(memberScroll);
-
-            page.addView(gap(usageCard(order), 32, 0));
+            page.addView(gap(usageSection(order), 30, 0));
         }
         return scroll(stage);
     }
 
-    /** One project in the home grid: its letter tile (with a code badge for a repo), name, chats, last change. */
-    private View projectCard(JSONObject p) {
-        LinearLayout c = column();
-        c.setPadding(dp(16), dp(16), dp(16), dp(16));
-        c.setBackground(Theme.rounded(this, SURFACE, LINE, 22));
-        String repo = p.optString("repo");
-        c.addView(tile(p.optString("name"), !repo.isEmpty()));
-        TextView n = sans(p.optString("name"), 15.5f, TEXT, Theme.sansMedium());
-        n.setMaxLines(2);
-        n.setEllipsize(TextUtils.TruncateAt.END);
-        c.addView(gap(n, 14, 4));
-        int k = p.optJSONArray("chats").length();
-        TextView sub = sans(k + (k == 1 ? " chat" : " chats") + "  \u00B7  " + ago(p.optLong("updated")), 12, MUTED, Theme.sans());
-        sub.setSingleLine(true);
-        sub.setEllipsize(TextUtils.TruncateAt.END);
-        c.addView(sub);
-        if (!repo.isEmpty()) {
-            TextView r = sans(repo.substring(repo.indexOf('/') + 1), 11.5f, GOLD, Theme.sansMedium());
-            r.setSingleLine(true);
-            r.setEllipsize(TextUtils.TruncateAt.END);
-            withIcon(r, Icons.Kind.BRANCH, GOLD);
-            c.addView(gap(r, 8, 0));
+    /** A short brief built on the phone (no model call): what's running, where you left off, repos, council. */
+    private View briefCard(List<String> order) {
+        LinearLayout c = card(22);
+        c.addView(label("BRIEF"));
+        List<String[]> lines = new ArrayList<>();  // {icon kind, text, colour flag}
+        List<JSONObject[]> recent = recentChats();
+        int live = 0;
+        String liveTitle = "";
+        for (JSONObject[] pc : recent) if (council.isRunning(pc[1].optString("id"))) { live++; liveTitle = pc[1].optString("title"); }
+        if (live > 0) lines.add(new String[]{"SPARK", live == 1 ? "The council is working on \u201C" + liveTitle + "\u201D" : "The council is working in " + live + " chats", "gold"});
+        if (!recent.isEmpty()) {
+            JSONObject[] last = recent.get(0);
+            String st = lastState(last[1].optString("id"));
+            lines.add(new String[]{"CHAT", "Last: \u201C" + clip(last[1].optString("title"), 48) + "\u201D in " + last[0].optString("name")
+                    + (st.isEmpty() ? "" : "  \u00B7  " + st.toLowerCase(java.util.Locale.ROOT)) + "  \u00B7  " + ago(last[1].optLong("updated")), ""});
         }
-        String id = p.optString("id");
-        c.setOnClickListener(v -> { projectId = id; go(Screen.PROJECT); });
-        c.setOnLongClickListener(v -> { confirm("Delete \u201C" + p.optString("name") + "\u201D?",
-                "Its chats are deleted too.", () -> { store.deleteProject(id); show(false); }); return true; });
+        int repos = 0, offline = 0;
+        for (JSONObject p : store.projects()) {
+            if (p.optString("repoPath").isEmpty()) continue;
+            repos++;
+            JSONObject s = p.optJSONObject("sync");
+            if (s != null && !s.optBoolean("ok")) offline++;
+        }
+        if (repos > 0) lines.add(new String[]{"BRANCH", offline > 0 ? offline + " of " + repos + (repos == 1 ? " repo" : " repos") + " couldn't reach GitHub"
+                : repos + (repos == 1 ? " repo" : " repos") + " following GitHub", offline > 0 ? "warn" : ""});
+        int low = 0;
+        for (String id : order) for (int left : limitsLeft(id)) if (left < 15) { low++; break; }
+        if (low > 0) lines.add(new String[]{"STOP", low == 1 ? "1 model is close to its plan limit" : low + " models are close to their plan limits", "warn"});
+        int chats = 0;
+        for (JSONObject p : store.projects()) chats += p.optJSONArray("chats").length();
+        lines.add(new String[]{"FOLDER", store.projects().size() + (store.projects().size() == 1 ? " project" : " projects") + "  \u00B7  "
+                + chats + (chats == 1 ? " chat" : " chats") + (order.isEmpty() ? "" : "  \u00B7  " + order.size() + " in the council"), ""});
+        for (String[] l : lines) {
+            LinearLayout r = row();
+            r.setPadding(0, dp(10), 0, 0);
+            r.setGravity(Gravity.TOP);
+            int col = "gold".equals(l[2]) ? GOLD : "warn".equals(l[2]) ? ORANGE : SOFT;
+            ImageView ic = Theme.icon(this, Icons.Kind.valueOf(l[0]), col);
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(16), dp(16));
+            ip.topMargin = dp(2);
+            r.addView(ic, ip);
+            TextView t = sans(l[1], 14, "".equals(l[2]) ? SOFT : col, Theme.sans());
+            t.setPadding(dp(10), 0, 0, 0);
+            t.setLineSpacing(0, 1.15f);
+            r.addView(t, weight());
+            c.addView(r);
+        }
+        if (!recent.isEmpty()) {
+            JSONObject[] last = recent.get(0);
+            TextView go = sans("Continue", 13.5f, GOLD, Theme.sansMedium());
+            withIcon(go, Icons.Kind.CHEVRON, GOLD, true);
+            go.setPadding(0, dp(14), 0, 0);
+            go.setOnClickListener(v -> { projectId = last[0].optString("id"); chatId = last[1].optString("id"); go(Screen.CHAT); });
+            c.addView(go);
+        }
         return c;
     }
 
-    /** A new chat in the first project, the keyboard up, and optionally text ready to send. */
-    private void startChat(String text) {
-        projectId = store.projects().get(0).optString("id");
+    /** "% left" for each limit a model reports. */
+    private List<Integer> limitsLeft(String id) {
+        List<Integer> out = new ArrayList<>();
+        JSONArray limits = store.plan(id).optJSONArray("limits");
+        for (int i = 0; limits != null && i < limits.length(); i++) {
+            int left = limits.optJSONObject(i).optInt("left", -1);
+            if (left >= 0) out.add(left);
+        }
+        return out;
+    }
+
+    /** Every chat that has messages, with its project, most recently used first. */
+    private List<JSONObject[]> recentChats() {
+        List<JSONObject[]> recent = new ArrayList<>();
+        for (JSONObject p : store.projects())
+            for (JSONObject c : store.chats(p.optString("id")))
+                if (!store.messages(c.optString("id")).isEmpty()) recent.add(new JSONObject[]{p, c});
+        recent.sort((x, y) -> Long.compare(y[1].optLong("updated"), x[1].optLong("updated")));
+        return recent;
+    }
+
+    private List<JSONObject> projectsByUse() {
+        List<JSONObject> ps = new ArrayList<>(store.projects());
+        ps.sort((x, y) -> Long.compare(y.optLong("updated"), x.optLong("updated")));
+        return ps;
+    }
+
+    /** New chats from Home go to the project you picked, else the one used last. */
+    private JSONObject newChatProject() {
+        JSONObject p = store.project(store.setting("newChatProject", ""));
+        return p != null ? p : projectsByUse().get(0);
+    }
+
+    private void pickNewChatProject() {
+        List<JSONObject> ps = projectsByUse();
+        String[] names = new String[ps.size()];
+        for (int i = 0; i < ps.size(); i++) names[i] = ps.get(i).optString("name");
+        dialog().setTitle("Start new chats in").setItems(names, (d, i) -> {
+            store.setSetting("newChatProject", ps.get(i).optString("id"));
+            show(false);
+        }).show();
+    }
+
+    // ================= usage =================
+
+    /** Plan and limits per model as rings (% left), plus today's calls and tokens. */
+    private View usageSection(List<String> ids) {
+        LinearLayout box = column();
+        long at = store.plansAt();
+        boolean busy = council.refreshingPlans();
+        LinearLayout head = row();
+        head.setPadding(dp(4), 0, 0, dp(10));
+        head.addView(sans("Usage", 18, TEXT, Theme.sansBold()));
+        TextView when = sans(busy ? "Checking\u2026" : at > 0 ? "updated " + ago(at) : "", 12.5f, MUTED, Theme.sans());
+        when.setPadding(dp(8), dp(3), 0, 0);
+        head.addView(when, weight());
+        TextView refresh = smallPill("Refresh", Icons.Kind.SYNC, v -> { if (!council.refreshingPlans()) council.refreshPlans(ids, this::plansRefreshed); show(false); });
+        ((LinearLayout.LayoutParams) refresh.getLayoutParams()).rightMargin = 0;
+        head.addView(refresh);
+        box.addView(head);
+        for (int n = 0; n < ids.size(); n++) {
+            String id = ids.get(n);
+            JSONObject p = store.plan(id);
+            JSONObject u = store.usage(id);
+            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+            boolean fresh = today.equals(u.optString("day"));
+            int calls = fresh ? u.optInt("calls") : 0;
+            long tokens = fresh ? u.optLong("input") + u.optLong("output") : 0;
+
+            LinearLayout c = card(22);
+            LinearLayout top = row();
+            top.addView(Theme.avatar(this, nice(id), color(id), 34), new LinearLayout.LayoutParams(dp(34), dp(34)));
+            LinearLayout who = column();
+            who.setPadding(dp(12), 0, dp(8), 0);
+            who.addView(sans(nice(id), 15.5f, TEXT, Theme.sansMedium()));
+            who.addView(gap(sans(calls + (calls == 1 ? " call" : " calls") + " today" + (tokens > 0 ? "  \u00B7  " + compact(tokens) + " tokens" : ""),
+                    12.5f, MUTED, Theme.sans()), 2, 0));
+            top.addView(who, weight());
+            String plan = p.optString("plan", "");
+            if (!plan.isEmpty() && !"null".equals(plan)) top.addView(chip(plan, GOLD, GOLD_DIM));
+            c.addView(top);
+
+            JSONArray limits = p.optJSONArray("limits");
+            JSONArray lines = p.optJSONArray("lines");
+            LinearLayout rings = row();
+            rings.setGravity(Gravity.TOP);
+            int shown = 0;
+            for (int i = 0; limits != null && i < limits.length(); i++) {
+                JSONObject l = limits.optJSONObject(i);
+                int left = l.optInt("left", -1);
+                if (left < 0) continue;
+                String reset = l.isNull("resets_at") ? l.optString("detail") : resetText(l.opt("resets_at")).replace("  \u00B7  ", "");
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+                rings.addView(ring(left, l.optString("name"), reset), lp);
+                shown++;
+            }
+            if (shown > 0) {
+                while (shown++ < 2) rings.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+                c.addView(gap(rings, 16, 0));
+            } else if (lines != null && lines.length() > 0) {
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < lines.length(); i++) b.append(i == 0 ? "" : "\n").append(lines.optString(i));
+                TextView t = sans(b.toString(), 12, SOFT, Theme.sans());
+                t.setTypeface(Typeface.MONOSPACE);
+                t.setPadding(dp(12), dp(10), dp(12), dp(10));
+                t.setBackground(Theme.rounded(this, BG, HAIR, 12));
+                c.addView(gap(t, 14, 0));
+            } else {
+                String msg = !p.optString("error").isEmpty() && !p.isNull("error") ? "Couldn't read limits: " + p.optString("error")
+                        : p.length() == 0 ? (busy ? "Checking\u2026" : "Tap Refresh to check plan and limits")
+                        : "No limits reported by " + nice(id);
+                c.addView(gap(sans(msg, 12.5f, MUTED, Theme.sans()), 12, 0));
+            }
+            box.addView(gap(c, n == 0 ? 0 : 10, 0));
+        }
+        if (!busy && (at == 0 || System.currentTimeMillis() - at > 10 * 60_000)) {
+            council.refreshPlans(ids, this::plansRefreshed);  // stale: check once now (never more than every 10 min)
+        }
+        return box;
+    }
+
+    /** One limit: a ring with the % left inside, its name and when it resets underneath. */
+    private View ring(int leftPercent, String name, String reset) {
+        int col = leftPercent < 15 ? RED : leftPercent < 40 ? ORANGE : GREEN;
+        LinearLayout v = column();
+        v.setGravity(Gravity.CENTER_HORIZONTAL);
+        FrameLayout f = new FrameLayout(this);
+        View g = new View(this);
+        g.setBackground(new Gauge(leftPercent / 100f, col, SURFACE2, dp(7)));
+        f.addView(g, new FrameLayout.LayoutParams(dp(84), dp(84)));
+        LinearLayout mid = column();
+        mid.setGravity(Gravity.CENTER);
+        mid.addView(sans(leftPercent + "%", 19, TEXT, Theme.sansBold()));
+        mid.addView(sans("left", 11, MUTED, Theme.sans()));
+        f.addView(mid, new FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER));
+        v.addView(f, new LinearLayout.LayoutParams(dp(84), dp(84)));
+        TextView n = sans(name.isEmpty() ? "Limit" : name, 13, SOFT, Theme.sansMedium());
+        n.setGravity(Gravity.CENTER);
+        n.setSingleLine(true);
+        n.setEllipsize(TextUtils.TruncateAt.END);
+        v.addView(gap(n, 10, 0));
+        if (!reset.isEmpty()) {
+            TextView r = sans(reset, 11.5f, MUTED, Theme.sans());
+            r.setGravity(Gravity.CENTER);
+            r.setMaxLines(2);
+            v.addView(gap(r, 2, 0));
+        }
+        return v;
+    }
+
+    // ================= side menu: projects and chats =================
+
+    private FrameLayout drawer;
+
+    /** The left menu: New chat, then Projects and Chats (last used on top), each list scrolling on its own. */
+    private void openDrawer() {
+        if (drawer != null) return;
+        hideKeyboard();
+        drawer = new FrameLayout(this);
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x99000000);
+        scrim.setOnClickListener(v -> closeDrawer(null));
+        drawer.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout panel = column();
+        panel.setBackgroundColor(SURFACE);
+        panel.setPadding(0, dp(14), 0, dp(10));
+        panel.setClickable(true);
+
+        LinearLayout head = row();
+        head.setPadding(dp(18), 0, dp(12), 0);
+        ImageView logo = new ImageView(this);
+        logo.setImageDrawable(new Logo(false, SURFACE));
+        head.addView(logo, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        TextView name = sans("Illuminati", 17, TEXT, Theme.sansBold());
+        name.setPadding(dp(8), 0, 0, 0);
+        head.addView(name, weight());
+        head.addView(iconButton(Icons.Kind.BACK, v -> closeDrawer(null)));
+        panel.addView(head);
+
+        View nc = iconPill("New chat", Icons.Kind.PLUS, true, v -> closeDrawer(() -> startChat(newChatProject().optString("id"), null)));
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        np.setMargins(dp(16), dp(16), dp(16), dp(6));
+        panel.addView(nc, np);
+
+        // Projects
+        List<JSONObject> ps = projectsByUse();
+        panel.addView(drawerHead("Projects", ps.size(), v -> closeDrawer(() -> editProject(null))));
+        LinearLayout plist = column();
+        for (JSONObject p : ps) {
+            String pid = p.optString("id");
+            int k = p.optJSONArray("chats").length();
+            View r = drawerRow(miniTile(p.optString("name"), !p.optString("repo").isEmpty()), p.optString("name"),
+                    k + (k == 1 ? " chat" : " chats") + "  \u00B7  " + ago(p.optLong("updated")),
+                    screen == Screen.PROJECT && pid.equals(projectId));
+            r.setOnClickListener(v -> closeDrawer(() -> { projectId = pid; go(Screen.PROJECT); }));
+            plist.addView(r);
+        }
+        panel.addView(listScroll(plist), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2));
+
+        // Chats
+        List<JSONObject[]> chats = recentChats();
+        panel.addView(drawerHead("Chats", chats.size(), null));
+        LinearLayout clist = column();
+        if (chats.isEmpty()) {
+            TextView none = sans("No chats yet", 13.5f, MUTED, Theme.sans());
+            none.setPadding(dp(20), dp(8), dp(20), dp(8));
+            clist.addView(none);
+        }
+        for (JSONObject[] pc : chats) {
+            String cid = pc[1].optString("id"), pid = pc[0].optString("id");
+            boolean live = council.isRunning(cid);
+            View r = drawerRow(null, pc[1].optString("title"),
+                    pc[0].optString("name") + "  \u00B7  " + (live ? "debating now" : ago(pc[1].optLong("updated"))),
+                    screen == Screen.CHAT && cid.equals(chatId));
+            r.setOnClickListener(v -> closeDrawer(() -> { projectId = pid; chatId = cid; go(Screen.CHAT); }));
+            clist.addView(r);
+        }
+        panel.addView(listScroll(clist), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 3));
+
+        View hair = new View(this);
+        hair.setBackgroundColor(HAIR);
+        panel.addView(hair, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        View settings = drawerRow(iconTile(Icons.Kind.SETTINGS, SOFT, SURFACE2), "Settings", "Models, sign-in, appearance", false);
+        settings.setOnClickListener(v -> closeDrawer(() -> startActivity(new Intent(this, MainActivity.class))));
+        panel.addView(settings);
+
+        int w = Math.min(dp(320), Math.round(getResources().getDisplayMetrics().widthPixels * 0.86f));
+        drawer.addView(panel, new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+        frame.addView(drawer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setAlpha(0f);
+        scrim.animate().alpha(1f).setDuration(180).start();
+        panel.setTranslationX(-w);
+        panel.animate().translationX(0).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    private void closeDrawer(Runnable after) {
+        FrameLayout d = drawer;
+        if (d == null) { if (after != null) after.run(); return; }
+        drawer = null;
+        View scrim = d.getChildAt(0), panel = d.getChildAt(1);
+        scrim.animate().alpha(0f).setDuration(160).start();
+        panel.animate().translationX(-panel.getWidth()).setDuration(180).withEndAction(() -> {
+            frame.removeView(d);
+            if (after != null) after.run();
+        }).start();
+    }
+
+    private View drawerHead(String title, int count, View.OnClickListener onNew) {
+        LinearLayout h = row();
+        h.setPadding(dp(20), dp(18), dp(14), dp(6));
+        TextView t = label(title.toUpperCase(java.util.Locale.ROOT) + "  \u00B7  " + count);
+        h.addView(t, weight());
+        if (onNew != null) {
+            FrameLayout add = new FrameLayout(this);
+            add.addView(Theme.icon(this, Icons.Kind.PLUS, GOLD), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+            add.setOnClickListener(onNew);
+            add.setContentDescription("New project");
+            h.addView(add, new LinearLayout.LayoutParams(dp(32), dp(28)));
+        }
+        return h;
+    }
+
+    private View drawerRow(View lead, String title, String sub, boolean current) {
+        LinearLayout r = row();
+        r.setPadding(dp(lead == null ? 20 : 16), dp(10), dp(16), dp(10));
+        if (lead != null) {
+            lead.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+            r.addView(lead);
+        }
+        LinearLayout c = column();
+        c.setPadding(lead == null ? 0 : dp(12), 0, 0, 0);
+        TextView t = sans(title, 14.5f, current ? GOLD : TEXT, Theme.sansMedium());
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        c.addView(t);
+        TextView s = sans(sub, 12, MUTED, Theme.sans());
+        s.setSingleLine(true);
+        s.setEllipsize(TextUtils.TruncateAt.END);
+        c.addView(gap(s, 2, 0));
+        r.addView(c, weight());
+        r.setBackground(current ? Theme.rounded(this, GOLD_DIM, 0, 0) : ripple(0));
+        return r;
+    }
+
+    /** A small letter tile for the menu: gold for code projects. */
+    private View miniTile(String name, boolean code) {
+        TextView t = sans(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(java.util.Locale.ROOT), 15,
+                code ? GOLD : SOFT, Theme.serifBold());
+        t.setGravity(Gravity.CENTER);
+        t.setIncludeFontPadding(false);
+        t.setBackground(Theme.rounded(this, code ? GOLD_DIM : SURFACE2, code ? Theme.GOLD_LINE : 0, 10));
+        return t;
+    }
+
+    private ScrollView listScroll(View v) {
+        ScrollView s = new ScrollView(this);
+        s.setVerticalScrollBarEnabled(true);
+        s.setScrollbarFadingEnabled(true);
+        s.addView(v);
+        return s;
+    }
+
+    /** A new chat in a project, the keyboard up, and optionally text ready to send. */
+    private void startChat(String pid, String text) {
+        projectId = pid;
         chatId = store.newChat(projectId).optString("id");
         focusInput = true;
         pendingText = text;
@@ -418,104 +683,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         return head;
     }
 
-    /** Plan and limits per model (from each model's own tool), plus today's calls and tokens. */
-    private View usageCard(List<String> ids) {
-        LinearLayout c = card(20);
-        LinearLayout head = row();
-        head.addView(sans("Plans & limits", 15, TEXT, Theme.sansBold()), weight());
-        long at = store.plansAt();
-        boolean busy = council.refreshingPlans();
-        TextView refresh = sans(busy ? "Checking\u2026" : "Refresh", 13, GOLD, Theme.sansMedium());
-        refresh.setPadding(dp(10), dp(4), 0, dp(4));
-        refresh.setOnClickListener(v -> { if (!council.refreshingPlans()) council.refreshPlans(ids, this::plansRefreshed); show(false); });
-        head.addView(refresh);
-        c.addView(head);
-        if (at > 0 && !busy) {
-            long min = (System.currentTimeMillis() - at) / 60000;
-            c.addView(gap(sans("Checked " + (min < 1 ? "just now" : min < 60 ? min + " min ago" : (min / 60) + " h ago"),
-                    11.5f, MUTED, Theme.sans()), 2, 0));
-        }
-        for (String id : ids) {
-            JSONObject p = store.plan(id);
-            JSONObject u = store.usage(id);
-            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
-            boolean fresh = today.equals(u.optString("day"));
-            int calls = fresh ? u.optInt("calls") : 0;
-            long tokens = fresh ? u.optLong("input") + u.optLong("output") : 0;
-
-            LinearLayout r = row();
-            r.setPadding(0, dp(14), 0, 0);
-            r.setGravity(Gravity.TOP);
-            r.addView(Theme.avatar(this, nice(id), color(id), 28), new LinearLayout.LayoutParams(dp(28), dp(28)));
-            LinearLayout col = column();
-            col.setPadding(dp(12), 0, 0, 0);
-            LinearLayout top = row();
-            top.addView(sans(nice(id), 14.5f, TEXT, Theme.sansMedium()));
-            String plan = p.optString("plan", "");
-            if (!plan.isEmpty() && !"null".equals(plan)) {
-                TextView chip = sans(plan, 11, GOLD, Theme.sansBold());
-                chip.setPadding(dp(8), dp(2), dp(8), dp(2));
-                chip.setBackground(Theme.rounded(this, GOLD_DIM, 0, 8));
-                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                cl.leftMargin = dp(8);
-                top.addView(chip, cl);
-            }
-            top.addView(spacer(), spacerParams());
-            top.addView(sans(calls + (calls == 1 ? " call" : " calls") + (tokens > 0 ? " \u00B7 " + compact(tokens) : "") + " today",
-                    12, MUTED, Theme.sans()));
-            col.addView(top);
-            JSONArray limits = p.optJSONArray("limits");
-            JSONArray lines = p.optJSONArray("lines");
-            if (limits != null && limits.length() > 0) {
-                for (int i = 0; i < limits.length(); i++) {
-                    JSONObject l = limits.optJSONObject(i);
-                    int left = l.optInt("left", -1);
-                    if (left < 0) continue;
-                    String when = l.isNull("resets_at") ? l.optString("detail") : resetText(l.opt("resets_at")).replace("  \u00B7  ", "");
-                    col.addView(gap(limitBar(left, l.optString("name") + "  \u00B7  " + left + "% left"
-                            + (when.isEmpty() ? "" : "  \u00B7  " + when)), 8, 0));
-                }
-            } else if (lines != null && lines.length() > 0) {
-                StringBuilder b = new StringBuilder();
-                for (int i = 0; i < lines.length(); i++) b.append(i == 0 ? "" : "\n").append(lines.optString(i));
-                TextView t = sans(b.toString(), 12, SOFT, Theme.sans());
-                t.setTypeface(Typeface.MONOSPACE);
-                col.addView(gap(t, 6, 0));
-            } else if (!p.optString("error").isEmpty() && !p.isNull("error")) {
-                col.addView(gap(sans("Couldn't read limits: " + p.optString("error"), 12, MUTED, Theme.sans()), 4, 0));
-            } else if (p.length() == 0) {
-                col.addView(gap(sans(busy ? "Checking\u2026" : "Tap Refresh to check plan and limits", 12, MUTED, Theme.sans()), 4, 0));
-            } else {
-                col.addView(gap(sans("No limits reported by " + nice(id), 12, MUTED, Theme.sans()), 4, 0));
-            }
-            r.addView(col, weight());
-            c.addView(r);
-        }
-        if (!busy && (at == 0 || System.currentTimeMillis() - at > 10 * 60_000)) {
-            council.refreshPlans(ids, this::plansRefreshed);  // stale: check once now (never more than every 10 min)
-        }
-        return c;
-    }
-
     private void plansRefreshed() { if (screen == Screen.PROJECTS) show(false); }
-
-    private View limitBar(int leftPercent, String label) {
-        LinearLayout col = column();
-        col.addView(sans(label, 12, leftPercent < 15 ? RED : leftPercent < 40 ? ORANGE : SOFT, Theme.sans()));
-        FrameLayout track = new FrameLayout(this);
-        track.setBackground(Theme.rounded(this, SURFACE2, 0, 3));
-        View fill = new View(this);
-        fill.setBackground(Theme.rounded(this, leftPercent < 15 ? RED : leftPercent < 40 ? ORANGE : GREEN, 0, 3));
-        track.addView(fill, new FrameLayout.LayoutParams(0, dp(5)));
-        track.addOnLayoutChangeListener((v, l, t, r2, b, ol, ot, or, ob) -> {
-            int w = Math.round((r2 - l) * leftPercent / 100f);
-            if (fill.getLayoutParams().width != w) { fill.getLayoutParams().width = w; fill.post(fill::requestLayout); }
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(5));
-        lp.topMargin = dp(4);
-        col.addView(track, lp);
-        return col;
-    }
 
     private static String windowName(int minutes) {
         if (minutes <= 0) return "Plan limit";
