@@ -258,3 +258,86 @@ def test_follow_up_carries_the_conversation(tmp_path):
         {"who": "Council", "text": "(failed: Argument list too long)"}]}
     for prompt in (p_draft(req), p_scout(req, "docs", "tree"), p_review(req, "draft", 1, [], "A", "B", "")):
         assert "are the buy and exit calls reliable" in prompt and "Tell me now" in prompt
+
+
+# ---------- token use (v0.11.1) ----------
+
+def _code():
+    return {"summary": "Current branch: main", "docs": "--- docs/STATE.md ---\nPhase 0", "files": "=== a.py ===\nx = 1"}
+
+
+def test_code_goes_in_full_only_to_the_draft():
+    """Docs go to the architect's draft only; first-round critics get the files; later rounds get no code."""
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import p_draft, p_review, p_revise
+    req = {"task": "review a.py", "code": _code()}
+    draft = p_draft(req)
+    assert "Phase 0" in draft and "x = 1" in draft
+    first = p_review(req, "answer", 1, [], "A", "B", "", "first")
+    assert "x = 1" in first and "Phase 0" not in first
+    later = p_review(req, "answer v2", 2, [], "A", "B", "", "later", seen="answer")
+    final = p_review(req, "answer v3", 3, [], "A", "B", "", "final", seen="answer v2")
+    for p in (later, final):
+        assert "x = 1" not in p and "Phase 0" not in p and "checked this answer against the project's code" in p
+    revise = p_revise(req, "answer", "B: fix it", [{"by": "B", "problem": "p", "fix": "f"}])
+    assert "x = 1" in revise and "Phase 0" not in revise
+    assert "don't write edit blocks" in draft and "don't write edit blocks" in first  # still read-only
+
+
+def test_later_rounds_send_only_the_changed_lines():
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import p_review
+    old = "\n".join(f"- point {i}: unchanged detail about the code" for i in range(100))
+    new = old.replace("point 50: unchanged", "point 50: CHANGED")
+    later = p_review({"task": "t"}, new, 2, [], "A", "B", "", "later", seen=old)
+    assert "CHANGED" in later and "point 10:" not in later and "unified diff" in later
+    # a first review, or a rewrite too big for a diff to help, gets the whole answer
+    assert "point 10:" in p_review({"task": "t"}, new, 1, [], "A", "B", "", "first", seen=old)
+    rewrite = "\n".join(f"- other {i}" for i in range(100))
+    assert "other 10" in p_review({"task": "t"}, rewrite, 2, [], "A", "B", "", "later", seen=old)
+
+
+def test_earlier_result_is_not_sent_twice():
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import p_draft
+    final = "The council's long earlier answer. " * 100
+    req = {"task": "and for Bank Nifty?", "context": final,
+           "history": [{"who": "User", "text": "Is NIFTY bullish?"}, {"who": "Council", "text": final[:1500]}]}
+    p = p_draft(req)
+    assert p.count("The council's long earlier answer.") == 100  # only the context copy
+    assert "Is NIFTY bullish?" in p and "given in full above" in p
+    # prompts that don't carry the earlier result keep the history entry
+    from illuminati.engine import p_scout, p_review
+    for other in (p_scout(req, "docs", "tree"), p_review(req, "draft", 1, [], "A", "B", "")):
+        assert "The council's long earlier answer." in other and "given in full above" not in other
+    # an earlier result too long to send in full is not replaced either
+    long_req = dict(req, context="The council's long earlier answer. " * 300)
+    assert "given in full above" not in p_draft(long_req)
+
+
+def test_effort_args_go_right_after_the_program():
+    sys.path.insert(0, str(BACKEND))
+    from illuminati.engine import argv_and_input
+    entry = {"command": ["codex", "exec", "--json"], "prompt_via": "stdin",
+             "effort_args": {"low": ["-c", 'model_reasoning_effort="low"']}}
+    assert argv_and_input(entry, "p", "low")[0] == ["codex", "-c", 'model_reasoning_effort="low"', "exec", "--json"]
+    assert argv_and_input(entry, "p")[0] == ["codex", "exec", "--json"]
+    assert argv_and_input({"command": ["claude", "-p"], "prompt_via": "stdin"}, "p", "low")[0] == ["claude", "-p"]
+
+
+def test_direct_file_read_does_not_resend_docs_and_file_list(tmp_path):
+    """An @mention that asks for files gets them in a second call, without the docs and file list again."""
+    r = tmp_path / "proj"
+    r.mkdir()
+    (r / "Strikes.kt").write_text("val step = 50\n")
+    (r / "README.md").write_text("# NIFTY Desk readme\n")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    for c in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+        subprocess.run(["git", "-C", str(r), *c], check=True, env=env)
+    log = tmp_path / "prompts.log"
+    run(tmp_path, {"task": "@b what is the step?", "direct": ["b"], "repo": str(r)}, env_extra={"FAKE_LOG": str(log)})
+    first, second = log.read_text().split("<<<END>>>\n")[:2]
+    assert "Files in the repo" in first and "NIFTY Desk readme" in first
+    assert "Files in the repo" not in second and "NIFTY Desk readme" not in second
+    assert "val step = 50" in second and "Current branch" in second

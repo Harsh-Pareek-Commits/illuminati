@@ -58,7 +58,7 @@ One line per file that matters. Read this before opening any code; open a file o
 Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move into the spike.
 
 - `android/spike/app/src/main/assets/safety_tests.py` — Phase 0 safety tests run on the phone; writes `~/.illuminati/capabilities.json` (fail closed). Copied to `/opt/illuminati/` by `Runtime.refresh()`.
-- `backend/illuminati/engine.py` — debate engine (stdlib only). Request JSON on stdin, events (roles/thinking/message/note/done) as JSON lines. Copied into the APK by gradle task `copyCouncil` (with budget.py, states.py) and to `/opt/illuminati/illuminati/` by `Runtime.refresh()`.
+- `backend/illuminati/engine.py` — debate engine (stdlib only). Request JSON on stdin, events (roles/thinking/message/note/done) as JSON lines. Token use: `code_for()` decides which repo material each prompt gets, `answer_diff()` sends critics only changed lines, `history_text()` drops the duplicate earlier answer. Copied into the APK by gradle task `copyCouncil` (with budget.py, states.py) and to `/opt/illuminati/illuminati/` by `Runtime.refresh()`.
 - `android/.../HomeActivity.java` — launcher: projects, project (instructions, chats), chat (turns: user, folded debate, final card; mode chips; Stop).
 - `android/.../Store.java` — projects/chats/messages/settings in `filesDir/store.json` (atomic writes).
 - `android/.../Council.java` — app-wide runner; one engine process per chat; saves events as messages.
