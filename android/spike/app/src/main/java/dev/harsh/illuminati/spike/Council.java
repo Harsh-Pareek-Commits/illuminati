@@ -64,19 +64,53 @@ final class Council {
     String status(String chatId) { return status.getOrDefault(chatId, ""); }
     String thinkingAgent(String chatId) { return thinking.getOrDefault(chatId, ""); }
 
-    /** Models that passed the safety tests (the engine checks this again itself: fail closed). */
+    /**
+     * The council: models that passed the safety tests and are switched on in Settings, in registry order.
+     * Mirrors the engine's rule (which checks again itself: fail closed). A model you added or edited counts
+     * only once its tests ran on that exact entry.
+     */
     List<String> enabledModels() {
         List<String> out = new ArrayList<>();
         try {
-            File caps = new File(runtime.rootfs, "root/.illuminati/capabilities.json");
-            JSONObject c = new JSONObject(new String(Files.readAllBytes(caps.toPath()), StandardCharsets.UTF_8));
-            for (java.util.Iterator<String> it = c.keys(); it.hasNext(); ) {
-                String id = it.next();
-                JSONObject m = c.optJSONObject(id);
-                if (m != null && m.optBoolean("enabled")) out.add(id);
+            JSONObject c = caps();
+            for (Models.Model m : Models.load(app)) {
+                JSONObject t = c.optJSONObject(m.id);
+                if (t == null || !t.optBoolean("enabled") || !m.council || "tool".equals(m.kind)) continue;
+                if (m.user && !t.has("fingerprint")) continue;
+                out.add(m.id);
             }
         } catch (Exception ignored) { }
         return out;
+    }
+
+    /** Safety results per model (written by the in-app safety tests). */
+    JSONObject caps() {
+        try {
+            File f = new File(runtime.rootfs, "root/.illuminati/capabilities.json");
+            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    /** After a model's entry changes in Settings, its old safety pass no longer counts: it must be tested again. */
+    void forgetTests(String id) {
+        try {
+            File f = new File(runtime.rootfs, "root/.illuminati/capabilities.json");
+            if (!f.exists()) return;
+            JSONObject c = caps();
+            JSONObject t = c.optJSONObject(id);
+            if (t == null) return;
+            t.put("enabled", false);
+            t.put("note", "changed in Settings: run the safety tests again");
+            Files.write(f.toPath(), c.toString(2).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) { }
+    }
+
+    /** Rewrites the runtime's registry after a change in Settings. */
+    void registryChanged() {
+        if (!runtime.isExtracted()) return;  // refresh() writes it once the runtime is set up
+        new Thread(() -> { try { runtime.writeRegistry(); } catch (Exception ignored) { } }).start();
     }
 
     void ask(String chatId, String text, String mode) { ask(chatId, text, mode, null); }

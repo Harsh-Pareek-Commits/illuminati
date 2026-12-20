@@ -3,7 +3,7 @@
 Updated in the same commit as any change that moves the project. Keep it under one screen.
 
 **Phase:** 0, runtime spike (self-contained APK).
-**Last update:** 2026-12-20, v0.13.0: Harsh's woven logo, side menu (projects/chats by last use), Home brief + New chat + usage rings.
+**Last update:** 2026-12-20, v0.14.0: add/edit/remove any model in Settings (safety-tested per entry). v0.13.0: Harsh's woven logo, side menu (projects/chats by last use), Home brief + New chat + usage rings.
 
 ## Done
 
@@ -62,3 +62,4 @@ Galaxy S25 Ultra, 12 GB RAM. Termux and Termux:API removed; child-process toggle
 - v0.11.1: token trim (see CHANGELOG). Measured with recorded runs only (`tests/test_engine.py` token tests); real per-call counts show in each model's usage. Not yet checked on the phone: Codex accepting `-c model_reasoning_effort="low"` before `exec` (if it errors, that review is left out and the run says so).
 - v0.12.0: new logo + adaptive icon, new home (ideas, Continue, project grid, council cards). Icon preview rendered from the same geometry; the screens are still unseen on the phone.
 - v0.13.0: woven logo from Harsh's reference, side menu, Home brief/New chat/usage rings. Unseen on the phone.
+- v0.14.0: plug-and-play models (user registry merged over built-in, fingerprinted safety results, council switch). Not yet tried on the phone with a real new CLI.

@@ -56,4 +56,6 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 | 2026-12-20 | Recent conversation (last ~12 messages incl. failures) in every run | follow-ups after a failed turn had no context |
 | 2026-12-20 | Auto-sync = foreground fetch every 2 min + pull before every chat; no background job, no webhooks | user wants no Pull tap; GitHub push needs a server (not free) and a background job costs battery |
 | 2026-12-20 | Sync is fast-forward only and never moves local work (`repo.py sync`, `--stay` during a change run) | the old Pull checked out main even with an unpushed change staged |
+| 2026-12-20 | User models in `filesDir/models.user.json`, merged over the built-in registry; the runtime reads only the merged file | add/edit/remove any model from Settings with no new APK; one merge point (Models.merged) for app and Python |
+| 2026-12-20 | Safety results carry a fingerprint of run-relevant fields; user entries need one | an edited command must never inherit an old pass (fail closed) |
 | 2026-12-20 | Black palette is the default; Warm dark kept as an option (Settings → Appearance) | user asked for a black theme; OLED pixels off saves battery |

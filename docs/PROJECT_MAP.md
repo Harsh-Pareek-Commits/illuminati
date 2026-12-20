@@ -33,7 +33,7 @@ One line per file that matters. Read this before opening any code; open a file o
 | `app/src/main/AndroidManifest.xml` | INTERNET, WAKE_LOCK, battery-exemption permission; `extractNativeLibs=true` |
 | `.../spike/Runtime.java` | Embedded runtime: unpack base (`extract`), DNS/apt/fake-/proc config, `run(cmd)` / `start(cmd)` via proot, `refresh()` copies the sign-in helper and shell profile on each launch |
 | `app/src/main/assets/login_helper.py` | Generic sign-in helper (in runtime, stdlib): runs any registry entry's login in a hidden pty, JSON lines over stdin/stdout (no port), saves tokens 0600, hides secrets. No model-specific code |
-| `.../spike/Models.java` | Loads the model registry asset; quotes argv into shell commands |
+| `.../spike/Models.java` | Model registry = built-in asset merged with your `models.user.json` (add/edit/remove/hide, council on/off, `check` validation, `words` argv split); quotes argv into shell commands |
 | `.../spike/MainActivity.java` | Spike UI (dark cards). `buildPlan()` makes setup steps (base + one pinned install per model) and checks from the registry; sign-in rows per model; diagnostics; log. Names no model |
 | `app/src/main/res/` | Launcher icon (eye in triangle, adaptive), colours, `values/styles.xml` (black window, dialog style), `drawable/dialog_bg.xml` |
 | `spike-debug.keystore` | Debug signing key (spike only, password `android`) |
@@ -73,3 +73,4 @@ Scripts for the old Termux-based Phase 0. Not used by the app. Their checks move
 - `backend/illuminati/repo.py` — repo mode: docs/tree/file bundle for prompts, edit-block parse + safe all-or-nothing apply, branch + diff, CLI (clone/sync/push/pr) used by the app. `sync` = fetch + fast-forward that never moves local work (tests: `tests/test_repo_sync.py`).
 - `android/.../Council.java` also syncs repos: `syncRepo` (HomeActivity's 2-minute ticker while open), `syncNow` (one per repo at a time), `pullFirst` before every code chat.
 - `backend/illuminati/usage.py` — plan + limits per model from its own tool; JSON line per model; parsers tested in `tests/test_usage.py`.
+- Plug-and-play models: Settings → Council models (`MainActivity.buildModelsCard`, `editModel`); `Runtime.writeRegistry` writes the merged registry to `/opt/illuminati/models.json`; `engine.usable`/`fingerprint` (fail closed; same fingerprint in `safety_tests.py`); tests in `backend/tests/test_model_plugins.py`.

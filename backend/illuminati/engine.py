@@ -13,6 +13,7 @@ Token saving: critics see the request and the current draft only (plus their own
 never the whole conversation; the architect gets the draft and the open issues only.
 """
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -47,6 +48,28 @@ class CallError(Exception):
 
 # ---------- models ----------
 
+RUN_FIELDS = ("command", "prompt_via", "effort_args", "install", "version", "version_command")
+
+
+def fingerprint(entry):
+    """What the safety tests vouch for: everything that changes how a model is installed or run.
+    The same function is in safety_tests.py (a test keeps them equal)."""
+    keep = {k: entry.get(k) for k in RUN_FIELDS}
+    return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def usable(entry, cap):
+    """Fail closed. A model runs only if its safety tests passed for exactly this entry, and it's in the council.
+    - Tests record a fingerprint; a model changed since (in Settings, or a new pinned version) needs them again.
+    - Results from before fingerprints existed count only for built-in entries nobody has edited.
+    - "council": false (Settings) keeps a tested model out of debates and @mentions."""
+    if not cap or cap.get("enabled") is not True or entry.get("council") is False or entry.get("kind") == "tool":
+        return False
+    if "fingerprint" in cap:
+        return cap["fingerprint"] == fingerprint(entry)
+    return not entry.get("user")
+
+
 def load_models():
     with open(REGISTRY, encoding="utf-8") as f:
         reg = {m["id"]: m for m in json.load(f)["models"]}
@@ -55,7 +78,7 @@ def load_models():
             caps = json.load(f)
     except (OSError, ValueError):
         caps = {}
-    enabled = [mid for mid in reg if caps.get(mid, {}).get("enabled") is True]  # fail closed
+    enabled = [mid for mid in reg if usable(reg[mid], caps.get(mid))]  # fail closed
     return reg, enabled
 
 

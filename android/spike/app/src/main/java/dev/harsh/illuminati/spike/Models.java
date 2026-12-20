@@ -24,6 +24,8 @@ final class Models {
         String versionShell, loginCheckShell, tokenFile, tokenEnv, logout;
         String settingEnv = "", settingLabel = "", settingFile = "", settingPattern = "", color = "", kind = "model";
         java.util.List<String> mentions = new java.util.ArrayList<>();
+        boolean council = true, user = false;
+        JSONObject raw;
     }
 
     static String readAsset(Context ctx) throws IOException {
@@ -36,8 +38,164 @@ final class Models {
         }
     }
 
+    // ---------- plug and play: your own models, merged over the built-in ones ----------
+
+    /** Your changes from Settings: added or edited entries, hidden built-ins, council on/off. */
+    static java.io.File userFile(Context ctx) { return new java.io.File(ctx.getFilesDir(), "models.user.json"); }
+
+    static synchronized JSONObject user(Context ctx) {
+        try {
+            byte[] b = java.nio.file.Files.readAllBytes(userFile(ctx).toPath());
+            return new JSONObject(new String(b, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    static synchronized void saveUser(Context ctx, JSONObject u) throws IOException {
+        java.io.File f = userFile(ctx), tmp = new java.io.File(f.getPath() + ".tmp");
+        java.nio.file.Files.write(tmp.toPath(), u.toString().getBytes(StandardCharsets.UTF_8));
+        if (!tmp.renameTo(f)) throw new IOException("couldn't save " + f.getName());
+    }
+
+    /**
+     * The registry every part of the app and the runtime uses: the built-in models.json, then your entries
+     * (same id = replaces it), minus the ones you removed. Your entries carry "user": true, so the engine asks
+     * for safety tests on exactly that entry; "council": false keeps a model out of the council.
+     */
+    static JSONObject merged(Context ctx) throws Exception {
+        JSONArray base = new JSONObject(readAsset(ctx)).getJSONArray("models");
+        JSONObject u = user(ctx);
+        JSONArray mine = u.optJSONArray("models");
+        JSONArray hidden = u.optJSONArray("hidden");
+        JSONObject council = u.optJSONObject("council");
+        java.util.LinkedHashMap<String, JSONObject> all = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < base.length(); i++) all.put(base.getJSONObject(i).getString("id"), base.getJSONObject(i));
+        for (int i = 0; mine != null && i < mine.length(); i++) {
+            JSONObject m = new JSONObject(mine.getJSONObject(i).toString());
+            m.put("user", true);
+            all.put(m.getString("id"), m);
+        }
+        for (int i = 0; hidden != null && i < hidden.length(); i++) all.remove(hidden.optString(i));
+        JSONArray out = new JSONArray();
+        for (JSONObject m : all.values()) {
+            if (council != null && council.has(m.getString("id"))) m.put("council", council.getBoolean(m.getString("id")));
+            out.put(m);
+        }
+        return new JSONObject().put("models", out);
+    }
+
+    /** Ids shipped with the app (their entries can be edited, removed and restored). */
+    static java.util.Set<String> builtInIds(Context ctx) throws Exception {
+        JSONArray base = new JSONObject(readAsset(ctx)).getJSONArray("models");
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (int i = 0; i < base.length(); i++) ids.add(base.getJSONObject(i).getString("id"));
+        return ids;
+    }
+
+    /** Adds or replaces your entry for this id (validated first; see check). */
+    static synchronized void put(Context ctx, JSONObject entry) throws Exception {
+        String bad = check(entry);
+        if (bad != null) throw new IllegalArgumentException(bad);
+        JSONObject u = user(ctx);
+        JSONArray mine = u.optJSONArray("models");
+        JSONArray next = new JSONArray();
+        for (int i = 0; mine != null && i < mine.length(); i++)
+            if (!mine.getJSONObject(i).optString("id").equals(entry.getString("id"))) next.put(mine.getJSONObject(i));
+        next.put(entry);
+        u.put("models", next);
+        JSONArray hidden = u.optJSONArray("hidden");
+        if (hidden != null) {
+            JSONArray h2 = new JSONArray();
+            for (int i = 0; i < hidden.length(); i++) if (!hidden.optString(i).equals(entry.getString("id"))) h2.put(hidden.optString(i));
+            u.put("hidden", h2);
+        }
+        saveUser(ctx, u);
+    }
+
+    /** Removes a model: your own entry goes; a built-in one is hidden (Restore brings it back). */
+    static synchronized void remove(Context ctx, String id) throws Exception {
+        JSONObject u = user(ctx);
+        JSONArray mine = u.optJSONArray("models");
+        JSONArray next = new JSONArray();
+        for (int i = 0; mine != null && i < mine.length(); i++)
+            if (!mine.getJSONObject(i).optString("id").equals(id)) next.put(mine.getJSONObject(i));
+        u.put("models", next);
+        if (builtInIds(ctx).contains(id)) {
+            JSONArray hidden = u.optJSONArray("hidden");
+            if (hidden == null) hidden = new JSONArray();
+            hidden.put(id);
+            u.put("hidden", hidden);
+        }
+        saveUser(ctx, u);
+    }
+
+    /** Undoes every change to the built-in models (your added models stay). */
+    static synchronized void restoreBuiltIns(Context ctx) throws Exception {
+        JSONObject u = user(ctx);
+        java.util.Set<String> built = builtInIds(ctx);
+        JSONArray mine = u.optJSONArray("models");
+        JSONArray next = new JSONArray();
+        for (int i = 0; mine != null && i < mine.length(); i++)
+            if (!built.contains(mine.getJSONObject(i).optString("id"))) next.put(mine.getJSONObject(i));
+        u.put("models", next);
+        u.remove("hidden");
+        saveUser(ctx, u);
+    }
+
+    static synchronized void setCouncil(Context ctx, String id, boolean on) throws Exception {
+        JSONObject u = user(ctx);
+        JSONObject c = u.optJSONObject("council");
+        if (c == null) c = new JSONObject();
+        if (on) c.remove(id); else c.put(id, false);
+        u.put("council", c);
+        saveUser(ctx, u);
+    }
+
+    /**
+     * Why an entry can't be saved, or null. Fail closed on the rules that keep the council safe and free:
+     * a plain id, a name, how to install and run it, no API-key billing, and the run command as a list.
+     */
+    static String check(JSONObject e) {
+        String id = e.optString("id");
+        if (!id.matches("[a-z0-9][a-z0-9_-]{0,23}")) return "The id must be 1 to 24 lowercase letters, digits, - or _.";
+        if (e.optString("name").trim().isEmpty()) return "Give the model a name.";
+        if (!"tool".equals(e.optString("kind", "model"))) {
+            JSONArray cmd = e.optJSONArray("command");
+            if (cmd == null || cmd.length() == 0) return "Add the command that asks the model a question.";
+        }
+        if (e.optString("install").trim().isEmpty()) return "Add the install command.";
+        if (e.optJSONArray("version_command") == null) return "Add the version command.";
+        String cost = e.optString("cost", "subscription");
+        if (!cost.equals("subscription") && !cost.equals("free") && !cost.equals("local"))
+            return "Only subscription, free or local models (no paid API keys).";
+        String via = e.optString("prompt_via", "arg");
+        if (!via.equals("arg") && !via.equals("stdin")) return "prompt_via must be stdin or arg.";
+        String color = e.optString("color", "");
+        if (!color.isEmpty() && !color.matches("#[0-9A-Fa-f]{6}")) return "Colour must look like #4C8DF6.";
+        return null;
+    }
+
+    /** Splits a typed command into words, keeping 'single' and "double" quoted parts together. */
+    static JSONArray words(String line) {
+        JSONArray out = new JSONArray();
+        StringBuilder cur = new StringBuilder();
+        char quote = 0;
+        boolean any = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (quote != 0) {
+                if (ch == quote) quote = 0; else cur.append(ch);
+            } else if (ch == '\'' || ch == '"') { quote = ch; any = true; }
+            else if (Character.isWhitespace(ch)) { if (any || cur.length() > 0) { out.put(cur.toString()); cur.setLength(0); any = false; } }
+            else cur.append(ch);
+        }
+        if (any || cur.length() > 0) out.put(cur.toString());
+        return out;
+    }
+
     static List<Model> load(Context ctx) throws Exception {
-        JSONArray arr = new JSONObject(readAsset(ctx)).getJSONArray("models");
+        JSONArray arr = merged(ctx).getJSONArray("models");
         List<Model> out = new ArrayList<>();
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.getJSONObject(i);
@@ -46,14 +204,17 @@ final class Models {
             m.name = o.getString("name");
             m.account = o.optString("account", "");
             m.version = o.optString("version", "");
-            m.install = o.getString("install");
-            m.versionShell = shell(o.getJSONArray("version_command"));
+            m.install = o.optString("install", "true");
+            m.versionShell = o.has("version_command") ? shell(o.getJSONArray("version_command")) : "true";
             m.loginCheckShell = o.has("login_check") ? shell(o.getJSONArray("login_check")) : "false";
             m.tokenFile = o.optString("login_token_file", "");
             m.tokenEnv = o.optString("token_env", "");
             m.logout = o.optString("logout", "");
             m.color = o.optString("color", "");
             m.kind = o.optString("kind", "model");
+            m.council = o.optBoolean("council", true);
+            m.user = o.optBoolean("user", false);
+            m.raw = o;
             org.json.JSONArray ms = o.optJSONArray("mentions");
             m.mentions.add(m.id.toLowerCase());
             for (int k = 0; ms != null && k < ms.length(); k++) m.mentions.add(ms.optString(k).toLowerCase());

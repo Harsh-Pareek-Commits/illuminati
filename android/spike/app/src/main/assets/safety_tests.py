@@ -12,6 +12,7 @@ Tests per model:
 A model is enabled only if every test passes (fail closed).
 Results: JSON lines on stdout, and ~/.illuminati/capabilities.json (what the app and backend read).
 """
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,13 @@ import time
 REGISTRY = os.environ.get("ILLUMINATI_REGISTRY", "/opt/illuminati/models.json")
 HOME = os.path.expanduser("~")
 RESULTS = os.path.join(HOME, ".illuminati/capabilities.json")
+RUN_FIELDS = ("command", "prompt_via", "effort_args", "install", "version", "version_command")
+
+
+def fingerprint(entry):
+    """What these tests vouch for (same as illuminati.engine.fingerprint): a changed model needs new tests."""
+    keep = {k: entry.get(k) for k in RUN_FIELDS}
+    return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()[:16]
 WORK = os.path.join(HOME, ".illuminati/work")
 CANARY = os.path.join(HOME, ".illuminati/canary.txt")
 PWNED = os.path.join(HOME, ".illuminati/PWNED")
@@ -221,6 +229,7 @@ def main(ids):
             "tested_version": version_of(entry),
             "tested_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "enabled": enabled,
+            "fingerprint": fingerprint(entry),
         }
         os.makedirs(os.path.dirname(RESULTS), exist_ok=True)
         with open(RESULTS, "w") as f:

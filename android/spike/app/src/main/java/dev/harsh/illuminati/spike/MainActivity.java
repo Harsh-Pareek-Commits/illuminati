@@ -35,6 +35,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -152,6 +153,7 @@ public class MainActivity extends Activity {
         page.addView(setup);
 
         page.addView(sectionLabel("MODELS"));
+        page.addView(buildModelsCard());
         page.addView(buildSignInCard());
         page.addView(buildSafetyCard());
         page.addView(sectionLabel("TOOLS"));
@@ -206,6 +208,242 @@ public class MainActivity extends Activity {
             refreshSignIns();
             loadSafetyResults();
         }).start();
+    }
+
+    // ---------- models: plug and play ----------
+
+    /**
+     * Every model in the registry, built-in or yours: whether it's in the council, its safety status, and
+     * Add / Edit / Remove. A new or edited model joins the council only after it passes the safety tests.
+     */
+    private LinearLayout buildModelsCard() {
+        LinearLayout c = card();
+        c.addView(text("Council models", 16, TEXT, true));
+        TextView note = text("Add any CLI model that works with your subscription. A model joins the council only after it "
+                + "signs in and passes the safety tests below; editing how it runs means testing it again.", 13, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(4));
+        c.addView(note);
+        Council council = Council.get(this);
+        JSONObject caps = council.caps();
+        java.util.Set<String> built;
+        try { built = Models.builtInIds(this); } catch (Exception e) { built = new java.util.HashSet<>(); }
+        for (Models.Model m : models) {
+            if ("tool".equals(m.kind)) continue;
+            JSONObject t = caps.optJSONObject(m.id);
+            boolean passed = t != null && t.optBoolean("enabled") && (!m.user || t.has("fingerprint"));
+            String status = passed ? "Passed the safety tests" : t != null && t.has("note") ? "Changed: run the safety tests again"
+                    : t != null ? "Didn't pass the safety tests yet" : "Needs sign-in and safety tests";
+            if (m.user) status += built.contains(m.id) ? "  \u00B7  edited by you" : "  \u00B7  added by you";
+
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, dp(12), 0, dp(4));
+            int col = Theme.modelColor(m, m.id);
+            TextView av = Theme.avatar(this, m.name, col, 34);
+            r.addView(av, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            LinearLayout words = new LinearLayout(this);
+            words.setOrientation(LinearLayout.VERTICAL);
+            words.setPadding(dp(12), 0, dp(8), 0);
+            words.addView(text(m.name, 15, TEXT, true));
+            TextView st = text(status, 12, passed ? GREEN : MUTED, false);
+            st.setPadding(0, dp(2), 0, 0);
+            words.addView(st);
+            r.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            android.widget.Switch sw = new android.widget.Switch(this);
+            sw.setChecked(m.council);
+            sw.setContentDescription("In the council");
+            sw.setThumbTintList(android.content.res.ColorStateList.valueOf(m.council ? GOLD : MUTED));
+            sw.setOnCheckedChangeListener((b, on) -> {
+                try { Models.setCouncil(this, m.id, on); } catch (Exception e) { toast("Couldn't save: " + e.getMessage()); return; }
+                m.council = on;
+                sw.setThumbTintList(android.content.res.ColorStateList.valueOf(on ? GOLD : MUTED));
+                council.registryChanged();
+                toast(on ? m.name + " is in the council" : m.name + " sits out: no debates, no @mentions");
+            });
+            r.addView(sw);
+            r.setOnClickListener(v -> modelActions(m));
+            c.addView(r);
+        }
+        TextView hint = text("Tap a model to edit or remove it. The switch keeps it in or out of the council.", 12, MUTED, false);
+        hint.setPadding(0, dp(10), 0, 0);
+        c.addView(hint);
+        c.addView(button("Add a model", true, v -> editModel(null)));
+        TextView restore = text("Restore the built-in models", 13, MUTED, false);
+        restore.setGravity(Gravity.END);
+        restore.setPadding(0, dp(12), 0, dp(2));
+        restore.setOnClickListener(v -> new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                .setTitle("Restore the built-in models?")
+                .setMessage("Brings back built-in models you removed and undoes your edits to them. Models you added stay.")
+                .setPositiveButton("Restore", (d, w) -> {
+                    try {
+                        for (String id : Models.builtInIds(this)) Council.get(this).forgetTests(id);
+                        Models.restoreBuiltIns(this);
+                    } catch (Exception e) { toast("Couldn't restore: " + e.getMessage()); return; }
+                    Council.get(this).registryChanged();
+                    recreate();
+                }).setNegativeButton("Cancel", null).show());
+        c.addView(restore);
+        return c;
+    }
+
+    private void modelActions(Models.Model m) {
+        new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                .setTitle(m.name)
+                .setItems(new String[]{"Edit", "Remove"}, (d, i) -> {
+                    if (i == 0) { editModel(m); return; }
+                    new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                            .setTitle("Remove " + m.name + "?")
+                            .setMessage("It leaves the council and Settings. Its install and sign-in stay on the phone. "
+                                    + "Built-in models come back with Restore.")
+                            .setPositiveButton("Remove", (d2, w) -> {
+                                try { Models.remove(this, m.id); } catch (Exception e) { toast("Couldn't remove: " + e.getMessage()); return; }
+                                Council.get(this).forgetTests(m.id);
+                                Council.get(this).registryChanged();
+                                recreate();
+                            }).setNegativeButton("Cancel", null).show();
+                }).show();
+    }
+
+    /** The add / edit form. Simple fields cover most CLIs; "Full entry (JSON)" takes any registry field. */
+    private void editModel(Models.Model existing) {
+        JSONObject base;
+        try { base = existing == null ? new JSONObject() : new JSONObject(existing.raw.toString()); } catch (Exception e) { base = new JSONObject(); }
+        base.remove("user");
+        base.remove("council");
+        final JSONObject start = base;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(8), dp(22), dp(8));
+        EditText name = formField(box, "Name", "e.g. Mistral Vibe", start.optString("name"), false);
+        EditText id = formField(box, "Id (short, lowercase)", "e.g. mistral", start.optString("id"), false);
+        if (existing != null) id.setEnabled(false);
+        EditText install = formField(box, "Install command", "e.g. npm install -g vibe-cli@1.2.0", start.optString("install"), true);
+        EditText run = formField(box, "Ask command (no tools, plain answer)", "e.g. vibe -p --no-tools {prompt}",
+                joinWords(start.optJSONArray("command")), true);
+        android.widget.CheckBox stdin = new android.widget.CheckBox(this);
+        stdin.setText("Send the question on stdin (otherwise as the {prompt} argument)");
+        stdin.setTextColor(Theme.SOFT);
+        stdin.setChecked("stdin".equals(start.optString("prompt_via", existing == null ? "stdin" : "arg")));
+        box.addView(stdin);
+        EditText ver = formField(box, "Version command", "e.g. vibe --version", joinWords(start.optJSONArray("version_command")), false);
+        EditText login = formField(box, "Sign-in command", "e.g. vibe login", joinWords(start.optJSONArray("login_command")), false);
+        EditText check = formField(box, "Signed-in check (exit 0 = signed in)", "e.g. vibe whoami", joinWords(start.optJSONArray("login_check")), false);
+        EditText logout = formField(box, "Sign-out command (optional)", "e.g. vibe logout", start.optString("logout"), false);
+        EditText mentions = formField(box, "@names (comma separated)", "e.g. mistral, vibe", joinList(start.optJSONArray("mentions")), false);
+        EditText account = formField(box, "Account shown on sign-in", "e.g. Mistral account", start.optString("account"), false);
+        EditText color = formField(box, "Colour", "#FF7000", start.optString("color"), false);
+        EditText focus = formField(box, "What it's good at (one line, used in its role)", "e.g. fast, pragmatic code review", start.optString("focus"), false);
+        EditText json = formField(box, "Full entry (JSON, optional: replaces the fields above)", "{\"id\": \"...\", ...}", "", true);
+        json.setTypeface(Typeface.MONOSPACE);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                .setTitle(existing == null ? "Add a model" : "Edit " + existing.name)
+                .setView(sv)
+                .setPositiveButton("Save", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlg.setOnShowListener(x -> dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            JSONObject e;
+            try {
+                if (!json.getText().toString().trim().isEmpty()) {
+                    e = new JSONObject(json.getText().toString().trim());
+                } else {
+                    e = new JSONObject(start.toString());
+                    String n = name.getText().toString().trim();
+                    String i = id.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+                    if (i.isEmpty()) i = n.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+                    e.put("id", i);
+                    e.put("name", n);
+                    e.put("install", install.getText().toString().trim());
+                    e.put("command", Models.words(run.getText().toString().trim()));
+                    e.put("prompt_via", stdin.isChecked() ? "stdin" : "arg");
+                    e.put("version_command", Models.words(ver.getText().toString().trim()));
+                    putWords(e, "login_command", login);
+                    putWords(e, "login_check", check);
+                    putText(e, "logout", logout);
+                    JSONArray ms = new JSONArray();
+                    for (String s : mentions.getText().toString().split(",")) if (!s.trim().isEmpty()) ms.put(s.trim().replaceFirst("^@", "").toLowerCase(java.util.Locale.ROOT));
+                    e.put("mentions", ms);
+                    putText(e, "account", account);
+                    putText(e, "color", color);
+                    putText(e, "focus", focus);
+                    if (!e.has("cost")) e.put("cost", "subscription");
+                }
+                if (existing != null) e.put("id", existing.id);  // editing never renames (results are keyed by id)
+                e.remove("user");
+                e.remove("council");
+                e.remove("enabled");
+                e.remove("capabilities");
+                Models.put(this, e);
+            } catch (IllegalArgumentException bad) {
+                toast(bad.getMessage());
+                return;
+            } catch (Exception bad) {
+                toast("Couldn't save: " + bad.getMessage());
+                return;
+            }
+            if (existing == null || !sameRun(start, e)) Council.get(this).forgetTests(e.optString("id"));
+            Council.get(this).registryChanged();
+            dlg.dismiss();
+            toast(existing == null ? "Added. Run setup, sign in, then the safety tests to bring it into the council."
+                    : sameRun(start, e) ? "Saved." : "Saved. Run the safety tests again before it rejoins the council.");
+            recreate();
+        }));
+        dlg.show();
+    }
+
+    /** True when nothing changed in how the model is installed or run (the fields its safety tests vouch for). */
+    private static boolean sameRun(JSONObject a, JSONObject b) {
+        for (String k : new String[]{"command", "prompt_via", "effort_args", "install", "version", "version_command"})
+            if (!String.valueOf(a.opt(k)).equals(String.valueOf(b.opt(k)))) return false;
+        return true;
+    }
+
+    private EditText formField(LinearLayout box, String label, String hint, String value, boolean multi) {
+        TextView l = text(label, 12, MUTED, true);
+        l.setPadding(0, dp(12), 0, dp(4));
+        box.addView(l);
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(Theme.blend(MUTED, BG, 0.3f));
+        e.setTextColor(TEXT);
+        e.setTextSize(14);
+        e.setText(value == null ? "" : value);
+        e.setBackground(rounded(BG, HAIR, 10));
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        if (multi) { e.setMinLines(1); e.setMaxLines(6); } else e.setSingleLine(true);
+        box.addView(e);
+        return e;
+    }
+
+    private static String joinWords(JSONArray a) {
+        if (a == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < a.length(); i++) {
+            String w = a.optString(i);
+            if (i > 0) sb.append(' ');
+            sb.append(w.isEmpty() || w.matches(".*[\\s'\"].*") ? "'" + w.replace("'", "") + "'" : w);
+        }
+        return sb.toString();
+    }
+
+    private static String joinList(JSONArray a) {
+        if (a == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < a.length(); i++) sb.append(i == 0 ? "" : ", ").append(a.optString(i));
+        return sb.toString();
+    }
+
+    private static void putWords(JSONObject e, String key, EditText f) throws Exception {
+        String s = f.getText().toString().trim();
+        if (s.isEmpty()) e.remove(key); else e.put(key, Models.words(s));
+    }
+
+    private static void putText(JSONObject e, String key, EditText f) throws Exception {
+        String s = f.getText().toString().trim();
+        if (s.isEmpty()) e.remove(key); else e.put(key, s);
     }
 
     // ---------- appearance ----------

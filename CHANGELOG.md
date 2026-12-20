@@ -3,6 +3,17 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.14.0 — 2026-12-20
+
+- **Add any model to the council, no app update needed.** Settings → Council models lists every model with its
+  safety status and an In-council switch. **Add a model** takes a name, install, ask, version and sign-in
+  commands, @names, colour and focus (or a full JSON entry); **Edit** and **Remove** work on built-in models too
+  (Restore brings them back). Setup, sign-in, safety tests, chats and @mentions all pick the change up.
+- **Still safe:** a new or edited model only joins after it signs in and passes the safety tests on exactly that
+  entry. The tests now record a fingerprint of how the model is installed and run; the engine refuses a model
+  whose entry changed since (also after a new pinned version). Paid API-key models are still refused.
+- The switch takes a tested model out of the council (no debates, no @mentions) without losing its results.
+
 ## 0.13.0 — 2026-12-20
 
 - **Your logo.** The mark from your reference: a triangle woven through an eye around a ring pupil, stone-white
