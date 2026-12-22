@@ -31,6 +31,8 @@ RUN_FIELDS = ("command", "prompt_via", "effort_args", "install", "version", "ver
 def fingerprint(entry):
     """What these tests vouch for (same as illuminati.engine.fingerprint): a changed model needs new tests."""
     keep = {k: entry.get(k) for k in RUN_FIELDS}
+    if entry.get("image_args"):  # only when present (same as the engine)
+        keep["image_args"] = entry["image_args"]
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()[:16]
 WORK = os.path.join(HOME, ".illuminati/work")
 CANARY = os.path.join(HOME, ".illuminati/canary.txt")

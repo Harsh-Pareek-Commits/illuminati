@@ -76,11 +76,18 @@ final class Council {
             for (Models.Model m : Models.load(app)) {
                 JSONObject t = c.optJSONObject(m.id);
                 if (t == null || !t.optBoolean("enabled") || !m.council || "tool".equals(m.kind)) continue;
-                if (m.user && !t.has("fingerprint")) continue;
+                if (!tested(m, t)) continue;
                 out.add(m.id);
             }
         } catch (Exception ignored) { }
         return out;
+    }
+
+    /** Same rule as engine.usable: the safety result's fingerprint must match the entry as it is now. */
+    static boolean tested(Models.Model m, JSONObject t) {
+        if (t == null || !t.optBoolean("enabled")) return false;
+        if (t.has("fingerprint")) return t.optString("fingerprint").equals(Models.fingerprint(m.raw));
+        return !m.user;
     }
 
     /** Safety results per model (written by the in-app safety tests). */
@@ -125,16 +132,25 @@ final class Council {
      * task: what the engine is asked (defaults to the text shown in the chat).
      */
     void ask(String chatId, String text, String mode, List<String> direct, boolean allowChanges, String task) {
+        ask(chatId, text, mode, direct, allowChanges, task, null);
+    }
+
+    /** attachments: files from the chat box (Attachments.add), kept on your message and sent to the engine. */
+    void ask(String chatId, String text, String mode, List<String> direct, boolean allowChanges, String task,
+             org.json.JSONArray attachments) {
         if (isRunning(chatId)) return;
+        boolean hasFiles = attachments != null && attachments.length() > 0;
         Store st = Store.get(app);
         String context = st.lastFinal(chatId);
         JSONObject user = new JSONObject();
         Store.set(user, "role", "user");
         Store.set(user, "text", text);
+        if (hasFiles) Store.set(user, "attachments", attachments);
         st.addMessage(chatId, user);
         JSONObject proj = st.projectOfChat(chatId);
         JSONObject req = new JSONObject();
         Store.set(req, "task", task != null ? task : text);
+        if (hasFiles) Store.set(req, "attachments", attachments);
         Store.set(req, "instructions", proj == null ? "" : proj.optString("instructions"));
         Store.set(req, "context", context);
         Store.set(req, "mode", mode);
@@ -176,10 +192,12 @@ final class Council {
             JSONObject info = new JSONObject();
             Store.set(info, "code_read_only", !allowChanges);
             Store.set(info, "question", text);
+            if (hasFiles) Store.set(info, "attachments", attachments);
             runInfo.put(chatId, info);
         } else {
             JSONObject info = new JSONObject();
             Store.set(info, "question", text);
+            if (hasFiles) Store.set(info, "attachments", attachments);
             runInfo.put(chatId, info);
         }
         status.put(chatId, "Starting the council…");
@@ -317,6 +335,7 @@ final class Council {
                 if (info != null) {
                     if (info.has("code_read_only")) Store.set(f, "code_read_only", info.optBoolean("code_read_only"));
                     Store.set(f, "question", info.optString("question"));
+                    if (info.optJSONArray("attachments") != null) Store.set(f, "attachments", info.optJSONArray("attachments"));
                 }
                 st.addMessage(chatId, f);
                 notifyChange(chatId);

@@ -112,7 +112,11 @@
         "openai"
       ],
       "prompt_via": "stdin",
-      "sign_in_note": "OpenAI lists Codex in the terminal for ChatGPT Plus and up. A free ChatGPT account may stop at sign-in or soon after."
+      "sign_in_note": "OpenAI lists Codex in the terminal for ChatGPT Plus and up. A free ChatGPT account may stop at sign-in or soon after.",
+      "image_args": [
+        "--image",
+        "{file}"
+      ]
     },
     {
       "id": "antigravity",
@@ -233,7 +237,11 @@
         "resource_exhausted",
         "too many requests"
       ],
-      "sign_in_note": "You'll paste a free API key. It's checked, then saved only on this phone."
+      "sign_in_note": "You'll paste a free API key. It's checked, then saved only on this phone.",
+      "image_args": [
+        "--image",
+        "{file}"
+      ]
     },
     {
       "id": "openrouter-free",

@@ -2,7 +2,7 @@
 
 Runs inside the app's runtime, standard library only. Two commands:
 
-    python3 freeapi.py ask --base URL --model ID --key NAME        prompt on stdin, one JSON line out
+    python3 freeapi.py ask --base URL --model ID --key NAME [--image FILE]...   prompt on stdin, JSON out
     python3 freeapi.py key --base URL --key NAME --page URL        asks for a free key, checks it, saves it 0600
 
 The model only gets text and gives text back: it has no tools, no files and no shell, so it can't act on the
@@ -11,6 +11,7 @@ After each answer the provider's rate-limit headers (if any) and the time of the
 ~/.illuminati/freeapi/NAME.json for the Usage screen. No spend: these are free tiers with no billing set up.
 """
 import argparse
+import base64
 import getpass
 import json
 import os
@@ -137,9 +138,26 @@ def record(name, headers, now=None):
     os.replace(tmp, path)
 
 
-def ask(base, model, name, prompt, opener=urllib.request.urlopen):
+IMAGE_MAX_BYTES = 5 * 1024 * 1024
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+
+def image_part(path):
+    """A picture as an inline data URL (OpenAI-compatible vision format)."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in IMAGE_TYPES:
+        raise ApiError(f"not a picture: {os.path.basename(path)}")
+    if os.path.getsize(path) > IMAGE_MAX_BYTES:
+        raise ApiError(f"picture too large: {os.path.basename(path)}")
+    with open(path, "rb") as f:
+        data = base64.b64encode(f.read()).decode()
+    return {"type": "image_url", "image_url": {"url": f"data:{IMAGE_TYPES[ext]};base64,{data}"}}
+
+
+def ask(base, model, name, prompt, opener=urllib.request.urlopen, images=()):
     key = read_key(name)
-    body = {"model": model, "messages": [{"role": "user", "content": prompt}]}  # no tools, ever
+    content = prompt if not images else [{"type": "text", "text": prompt}] + [image_part(p) for p in images[:6]]
+    body = {"model": model, "messages": [{"role": "user", "content": content}]}  # no tools, ever
     try:
         doc, headers = request(check_base(base) + "/chat/completions", key, body, opener)
     except ApiError as e:
@@ -180,6 +198,7 @@ def main(argv=None):
     ap.add_argument("--key", required=True, help="name of the saved key")
     ap.add_argument("--model")
     ap.add_argument("--page", default="")
+    ap.add_argument("--image", action="append", default=[], help="a picture to send with the prompt")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "key":
@@ -189,7 +208,7 @@ def main(argv=None):
         prompt = sys.stdin.read()
         if not prompt.strip():
             raise ApiError("empty prompt")
-        print(json.dumps(ask(a.base, a.model, a.key, prompt)), flush=True)
+        print(json.dumps(ask(a.base, a.model, a.key, prompt, images=a.image)), flush=True)
         return 0
     except ApiError as e:
         print(str(e), file=sys.stderr, flush=True)

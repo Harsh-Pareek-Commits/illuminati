@@ -3,6 +3,20 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.18.0 — 2026-12-22
+
+- **Attach files in a chat.** The + button next to the chat box picks pictures, videos, PDFs and text or code
+  files (several at once). They show as small tiles you can remove before sending, and under your message after.
+- What the council gets: pictures (resized to 1,600 px); videos as 6 stills spread over the video (no model here
+  takes video itself); PDFs as their first 5 pages as pictures; text and code files as text (up to 200 KB,
+  given to every model). Anything else is refused with the reason.
+- Who sees pictures: Codex and Gemini API (free key) get them. Claude Code, Antigravity, OpenRouter and Groq
+  can't take pictures here; they are told so and work from your words and the others' replies, and the chat says
+  which ones couldn't see them. Up to 6 pictures per message.
+- **Codex and Gemini API need their safety tests again** (Settings → Safety tests), because how they are run
+  changed. Settings now shows "Changed: run the safety tests again" for any model whose tested setup differs.
+- Try again keeps the files of the failed message.
+
 ## 0.17.0 — 2026-12-20
 
 - **Chats open at the latest message.** Scroll up and a small round arrow appears; tap it to jump back down.
