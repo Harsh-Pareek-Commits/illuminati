@@ -63,6 +63,7 @@ class ModelEntry:
     free_limits: str = ""              # the provider's published free limits, one line for the Usage screen
     limit_window: str = ""             # name for the provider's request-limit headers, e.g. "Daily limit"
     sign_in_note: str = ""             # shown above the sign-in steps (e.g. "needs a paid plan")
+    image_args: list[str] = field(default_factory=list)  # e.g. ["--image", "{file}"]: how to pass a picture
     enabled: bool = False
     capabilities: Capabilities = field(default_factory=Capabilities)
 

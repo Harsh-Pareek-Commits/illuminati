@@ -176,6 +176,84 @@ final class Models {
         return null;
     }
 
+    static final String[] RUN_FIELDS = {"command", "prompt_via", "effort_args", "install", "version", "version_command"};
+
+    /**
+     * The same fingerprint the engine and the safety tests record (engine.fingerprint): sha256 of Python's
+     * json.dumps(run fields, sort_keys=True), first 16 hex digits. A model whose fingerprint differs from its
+     * safety result changed since it was tested, so it stays out until tested again.
+     */
+    static String fingerprint(JSONObject e) {
+        java.util.TreeMap<String, Object> keep = new java.util.TreeMap<>();
+        for (String k : RUN_FIELDS) keep.put(k, e.opt(k));
+        JSONArray img = e.optJSONArray("image_args");
+        if (img != null && img.length() > 0) keep.put("image_args", img);
+        StringBuilder b = new StringBuilder();
+        pyJson(b, keep);
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder h = new StringBuilder();
+            for (byte x : d) h.append(String.format("%02x", x));
+            return h.substring(0, 16);
+        } catch (Exception ex) {
+            return "";
+        }
+    }
+
+    /** Python's json.dumps(v, sort_keys=True) with its default separators and ensure_ascii. */
+    static void pyJson(StringBuilder b, Object v) {
+        if (v == null || v == JSONObject.NULL) { b.append("null"); return; }
+        if (v instanceof Boolean) { b.append(((Boolean) v) ? "true" : "false"); return; }
+        if (v instanceof Number) { b.append(v.toString()); return; }
+        if (v instanceof JSONObject) {
+            JSONObject o = (JSONObject) v;
+            java.util.TreeMap<String, Object> m = new java.util.TreeMap<>();
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) { String k = it.next(); m.put(k, o.opt(k)); }
+            v = m;
+        }
+        if (v instanceof java.util.Map) {
+            b.append('{');
+            boolean first = true;
+            for (java.util.Map.Entry<?, ?> en : ((java.util.Map<?, ?>) v).entrySet()) {
+                if (!first) b.append(", ");
+                first = false;
+                pyString(b, String.valueOf(en.getKey()));
+                b.append(": ");
+                pyJson(b, en.getValue());
+            }
+            b.append('}');
+            return;
+        }
+        if (v instanceof JSONArray) {
+            JSONArray a = (JSONArray) v;
+            b.append('[');
+            for (int i = 0; i < a.length(); i++) { if (i > 0) b.append(", "); pyJson(b, a.opt(i)); }
+            b.append(']');
+            return;
+        }
+        pyString(b, String.valueOf(v));
+    }
+
+    private static void pyString(StringBuilder b, String s) {
+        b.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"': b.append("\\\""); break;
+                case '\\': b.append("\\\\"); break;
+                case '\n': b.append("\\n"); break;
+                case '\r': b.append("\\r"); break;
+                case '\t': b.append("\\t"); break;
+                case '\b': b.append("\\b"); break;
+                case '\f': b.append("\\f"); break;
+                default:
+                    if (c < 0x20 || c > 0x7e) b.append(String.format("\\u%04x", (int) c));
+                    else b.append(c);
+            }
+        }
+        b.append('"');
+    }
+
     static final String FREEAPI = "/opt/illuminati/illuminati/freeapi.py";
 
     /**

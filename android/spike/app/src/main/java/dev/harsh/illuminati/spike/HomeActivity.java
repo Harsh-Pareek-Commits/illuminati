@@ -1022,8 +1022,24 @@ public class HomeActivity extends Activity implements Council.Listener {
         if (pendingText != null) { input.setText(pendingText); input.setSelection(pendingText.length()); pendingText = null; }
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         box.addView(input);
+        if (!String.valueOf(chatId).equals(pendingChat)) { pending.clear(); pendingChat = chatId; }  // files stay with their chat
+        pendingRow = row();
+        pendingRow.setPadding(0, 0, 0, dp(6));
+        android.widget.HorizontalScrollView pendingScroll = new android.widget.HorizontalScrollView(this);
+        pendingScroll.setHorizontalScrollBarEnabled(false);
+        pendingScroll.addView(pendingRow);
+        box.addView(pendingScroll, 0);
+        paintPending();
         LinearLayout tools = row();
         tools.setPadding(0, dp(6), 0, 0);
+        ImageView attach = Theme.icon(this, Icons.Kind.PLUS, SOFT);
+        attach.setPadding(dp(8), dp(8), dp(8), dp(8));
+        attach.setBackground(Theme.oval(SURFACE2));
+        attach.setContentDescription("Attach pictures, videos or files");
+        attach.setOnClickListener(v -> pickFiles());
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(dp(34), dp(34));
+        al.rightMargin = dp(8);
+        tools.addView(attach, al);
         modePill = sans("", 13, SOFT, Theme.sansMedium());
         modePill.setPadding(dp(12), dp(7), dp(10), dp(7));
         modePill.setBackground(Theme.rounded(this, SURFACE2, 0, 12));
@@ -1133,13 +1149,118 @@ public class HomeActivity extends Activity implements Council.Listener {
 
     private void send() {
         String t = input.getText().toString().trim();
+        if (t.isEmpty() && !pending.isEmpty()) t = "Have a look at " + (pending.size() == 1 ? "this." : "these.");
         if (t.isEmpty() || council.isRunning(chatId)) return;
+        if (preparing > 0) { toast("Still preparing your files\u2026"); return; }
         if (council.enabledModels().isEmpty()) { toast("No model has passed the safety tests yet. Open Settings."); return; }
         List<String> direct = mentioned(t);
         input.setText("");
         hideKeyboard();
-        council.ask(chatId, t, store.setting("mode", "standard"), direct.isEmpty() ? null : direct);
+        org.json.JSONArray files = pending.isEmpty() ? null : Attachments.toArray(pending);
+        pending.clear();
+        paintPending();
+        council.ask(chatId, t, store.setting("mode", "standard"), direct.isEmpty() ? null : direct, false, null, files);
         renderMessages(true);
+    }
+
+    // ---------- attachments ----------
+
+    private static final int PICK_FILES = 41;
+    private final List<JSONObject> pending = new ArrayList<>();  // prepared files waiting for Send
+    private volatile int preparing;
+    private LinearLayout pendingRow;
+    private String pendingChat;
+
+    private void pickFiles() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(i, PICK_FILES); } catch (Exception e) { toast("No file picker on this phone."); }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_FILES || result != RESULT_OK || data == null || chatId == null) return;
+        List<android.net.Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null)
+            for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        String chat = chatId;
+        preparing++;
+        paintPending();
+        new Thread(() -> {
+            List<JSONObject> got = new ArrayList<>();
+            List<String> refused = new ArrayList<>();
+            for (android.net.Uri u : uris) {
+                try { got.addAll(Attachments.add(this, council.runtime(), chat, u)); }
+                catch (Attachments.Refused r) { refused.add(r.getMessage()); }
+                catch (Exception e) { refused.add("A file couldn't be read: " + e.getMessage()); }
+            }
+            runOnUiThread(() -> {
+                preparing--;
+                if (chat.equals(pendingChat)) pending.addAll(got);
+                int pics = 0;
+                for (JSONObject o : pending) if ("image".equals(o.optString("kind"))) pics++;
+                if (pics > 6) toast("The council looks at the first 6 pictures in a message.");
+                if (!refused.isEmpty()) dialog().setTitle("Not attached").setMessage(String.join("\n\n", refused))
+                        .setPositiveButton("OK", null).show();
+                paintPending();
+            });
+        }).start();
+    }
+
+    /** The files waiting in the chat box, each with an x to take it out. */
+    private void paintPending() {
+        LinearLayout r = pendingRow;
+        if (r == null) return;
+        r.removeAllViews();
+        for (JSONObject o : new ArrayList<>(pending)) {
+            View chip = attachmentChip(o, v -> { pending.remove(o); paintPending(); });
+            r.addView(chip);
+        }
+        if (preparing > 0) r.addView(sans("Preparing\u2026", 12.5f, MUTED, Theme.sans()));
+        ((View) r.getParent()).setVisibility(pending.isEmpty() && preparing == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    /** A small tile for one attachment: a thumbnail for pictures, a name for text; remove is optional. */
+    private View attachmentChip(JSONObject o, View.OnClickListener remove) {
+        LinearLayout c = row();
+        c.setPadding(dp(4), dp(4), dp(remove == null ? 10 : 4), dp(4));
+        c.setBackground(Theme.rounded(this, SURFACE2, HAIR, 12));
+        java.io.File f = Attachments.local(council.runtime(), o.optString("path"));
+        if ("image".equals(o.optString("kind")) && f != null && f.isFile()) {
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            android.graphics.BitmapFactory.Options op = new android.graphics.BitmapFactory.Options();
+            op.inSampleSize = 8;
+            iv.setImageBitmap(android.graphics.BitmapFactory.decodeFile(f.getPath(), op));
+            iv.setClipToOutline(true);
+            iv.setBackground(Theme.rounded(this, SURFACE, 0, 8));
+            c.addView(iv, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        } else {
+            ImageView iv = Theme.icon(this, Icons.Kind.COPY, SOFT);
+            iv.setPadding(dp(8), dp(8), dp(8), dp(8));
+            c.addView(iv, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        }
+        TextView n = sans(o.optString("label", o.optString("name")), 12, SOFT, Theme.sans());
+        n.setSingleLine(true);
+        n.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        n.setMaxWidth(dp(150));
+        n.setPadding(dp(8), 0, dp(4), 0);
+        c.addView(n);
+        if (remove != null) {
+            TextView x = sans("\u2715", 13, MUTED, Theme.sans());
+            x.setPadding(dp(6), dp(4), dp(6), dp(4));
+            x.setContentDescription("Remove");
+            x.setOnClickListener(remove);
+            c.addView(x);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(6);
+        c.setLayoutParams(lp);
+        return c;
     }
 
     private ImageView jumpBtn;
@@ -1222,7 +1343,12 @@ public class HomeActivity extends Activity implements Council.Listener {
         List<JSONObject> debate = new ArrayList<>();
         for (JSONObject m : turn) {
             String r = m.optString("role");
-            if ("user".equals(r)) { lastUserView = userBubble(m.optString("text")); msgList.addView(lastUserView); }
+            if ("user".equals(r)) {
+                lastUserView = userBubble(m.optString("text"));
+                msgList.addView(lastUserView);
+                org.json.JSONArray files = m.optJSONArray("attachments");
+                if (files != null && files.length() > 0) msgList.addView(sentFiles(files));
+            }
             else if ("final".equals(r)) fin = m;
             else debate.add(m);
         }
@@ -1246,6 +1372,23 @@ public class HomeActivity extends Activity implements Council.Listener {
             lastAnswerView = answerBlock(fin, debate, key, open);
             msgList.addView(lastAnswerView);
         }
+    }
+
+    /** Your attachments under your message, right-aligned and scrollable. */
+    private View sentFiles(org.json.JSONArray files) {
+        LinearLayout row = row();
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject o = files.optJSONObject(i);
+            if (o != null) row.addView(attachmentChip(o, null));
+        }
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(row);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setGravity(Gravity.END);
+        wrap.setPadding(dp(56), dp(6), 0, 0);
+        wrap.addView(hs);
+        return wrap;
     }
 
     private View userBubble(String s) {
@@ -1307,7 +1450,7 @@ public class HomeActivity extends Activity implements Council.Listener {
             String q = f.optString("question");
             b.addView(gap(pill("Try again", true, v -> {
                 if (council.isRunning(chatId)) { toast("Wait for the council to finish."); return; }
-                council.ask(chatId, q, store.setting("mode", "standard"));
+                council.ask(chatId, q, store.setting("mode", "standard"), null, false, null, f.optJSONArray("attachments"));
                 renderMessages(true);
             }), 12, 0));
         }

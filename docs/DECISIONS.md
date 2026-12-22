@@ -4,6 +4,9 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-22 | Attachments are prepared on the phone (resize, video stills, PDF pages) and read by the engine only from ~/.illuminati/attachments | No model here takes video or PDF in no-tools mode; one folder means an attachment path can't point anywhere else |
+| 2026-12-22 | Pictures go only to models with registry `image_args`; the others are told they can't see them | Never let a model pretend to have seen a picture; plug-and-play per model |
+| 2026-12-22 | `image_args` joins the safety fingerprint only when present; the app computes the same fingerprint | Adding it changes how a model runs (re-test), while other models keep their results; Settings shows the real status |
 | 2026-12-20 | Chat memory = Python-made gist per answer + an index of older turns, not a model-written summary | No model call spent on bookkeeping (AGENTS rule); deterministic and testable; bounded at ~3,000 + 1,500 characters for the architect and direct replies only |
 | 2026-12-20 | Options as a ```choices JSON block rendered as cards; tables are shown as cards too | Tables don't fit the phone; a block the app parses keeps cards reliable, and old answers with tables still read well |
 | 2026-12-20 | Card pictures load only when tapped, only over https, no redirects, size and time capped, and never in code projects | Picture addresses come from model text: an address could carry repo code out, or ping a tracker |

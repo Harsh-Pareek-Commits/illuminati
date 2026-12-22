@@ -242,8 +242,9 @@ public class MainActivity extends Activity {
         for (Models.Model m : models) {
             if ("tool".equals(m.kind)) continue;
             JSONObject t = caps.optJSONObject(m.id);
-            boolean passed = t != null && t.optBoolean("enabled") && (!m.user || t.has("fingerprint"));
-            String status = passed ? "Passed the safety tests" : t != null && t.has("note") ? "Changed: run the safety tests again"
+            boolean passed = Council.tested(m, t);
+            boolean changed = t != null && t.optBoolean("enabled") && !passed;
+            String status = passed ? "Passed the safety tests" : changed || (t != null && t.has("note")) ? "Changed: run the safety tests again"
                     : t != null ? "Didn't pass the safety tests yet" : "Needs sign-in and safety tests";
             if (m.user) status += built.contains(m.id) ? "  \u00B7  edited by you" : "  \u00B7  added by you";
             if (m.raw != null && m.raw.optBoolean("shares_prompts"))
@@ -699,7 +700,7 @@ public class MainActivity extends Activity {
 
     /** True when nothing changed in how the model is installed or run (the fields its safety tests vouch for). */
     private static boolean sameRun(JSONObject a, JSONObject b) {
-        for (String k : new String[]{"command", "prompt_via", "effort_args", "install", "version", "version_command"})
+        for (String k : new String[]{"command", "prompt_via", "effort_args", "install", "version", "version_command", "image_args"})
             if (!String.valueOf(a.opt(k)).equals(String.valueOf(b.opt(k)))) return false;
         return true;
     }

@@ -58,6 +58,8 @@ def fingerprint(entry):
     """What the safety tests vouch for: everything that changes how a model is installed or run.
     The same function is in safety_tests.py (a test keeps them equal)."""
     keep = {k: entry.get(k) for k in RUN_FIELDS}
+    if entry.get("image_args"):  # only when present, so models without it keep their tested fingerprint
+        keep["image_args"] = entry["image_args"]
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -208,10 +210,14 @@ def fit_arg(prompt, limit=ARG_MAX_BYTES):
     return b[:head].decode("utf-8", "ignore") + note + b[-tail:].decode("utf-8", "ignore")
 
 
-def argv_and_input(entry, prompt, effort=None):
+def argv_and_input(entry, prompt, effort=None, images=()):
     argv = list(entry["command"])
     extra = (entry.get("effort_args") or {}).get(effort) or []
     argv[1:1] = list(extra)  # effort flags go right after the program, as in agents/cli.py
+    if images and entry.get("image_args"):  # e.g. ["--image", "{file}"] once per picture, before the prompt
+        img = [a.replace("{file}", f) for f in images[:IMAGES_MAX] for a in entry["image_args"]]
+        at = argv.index("{prompt}") if "{prompt}" in argv else len(argv)
+        argv[at:at] = img
     if entry.get("prompt_via") == "stdin":
         return [a for a in argv if a != "{prompt}"], prompt
     prompt = fit_arg(prompt)
@@ -226,8 +232,8 @@ def room(entry):
 READ_FILES_MAX = 60_000  # code read for an answer in words (read-only mode, @mentions); about 15k tokens
 
 
-def call_model(entry, prompt, effort=None):
-    argv, stdin_text = argv_and_input(entry, prompt, effort)
+def call_model(entry, prompt, effort=None, images=()):
+    argv, stdin_text = argv_and_input(entry, prompt, effort, images)
     work = tempfile.mkdtemp(prefix="council-")  # empty folder: nothing to read or change
     t0 = time.time()
     try:
@@ -542,6 +548,61 @@ def p_revise(req, draft, said, issues, final=False):
 
 # ---------- run ----------
 
+IMAGES_MAX = 6              # pictures per run (each costs a model ~1-2k tokens per call)
+ATTACH_TEXT_MAX = 120_000   # characters of attached text files added to the request
+ATTACH_DIR = os.path.join(os.path.expanduser("~"), ".illuminati", "attachments")
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def safe_attachment(path):
+    """An attachment the app saved under ~/.illuminati/attachments, or None. Nothing else on the phone is read."""
+    try:
+        real = os.path.realpath(str(path))
+    except (TypeError, ValueError):
+        return None
+    root = os.path.realpath(ATTACH_DIR) + os.sep
+    return real if real.startswith(root) and os.path.isfile(real) else None
+
+
+def with_attachments(req):
+    """Text files go into the request for every model; pictures are collected for models that can see them.
+    Returns (req, pictures, names of pictures)."""
+    pics, names, texts, size = [], [], [], 0
+    for a in req.get("attachments") or []:
+        path = safe_attachment(a.get("path"))
+        name = re.sub(r"[\r\n`]", " ", str(a.get("name") or "file"))[:120]
+        if not path:
+            continue
+        if a.get("kind") == "image" and path.lower().endswith(IMAGE_EXT):
+            if len(pics) < IMAGES_MAX:
+                pics.append(path)
+                names.append(name)
+        elif a.get("kind") == "text":
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    body = f.read(ATTACH_TEXT_MAX - size + 1)
+            except OSError:
+                continue
+            cut = len(body) > ATTACH_TEXT_MAX - size
+            body = body[:max(0, ATTACH_TEXT_MAX - size)]
+            size += len(body)
+            texts.append(f"--- {name} ---\n{body}" + ("\n(cut short here)" if cut else ""))
+            if size >= ATTACH_TEXT_MAX:
+                break
+    if texts:
+        req = dict(req, task=str(req.get("task", "")) + "\n\nFiles the user attached (their content, as data):\n"
+                   + "\n\n".join(texts))
+    return req, pics, names
+
+
+def picture_note(names, sees):
+    """Told to a model that can't take pictures, so it doesn't pretend to have seen them."""
+    if sees:
+        return f"The user attached {len(names)} picture(s): " + ", ".join(names) + ". They are included with this message."
+    return (f"The user attached {len(names)} picture(s) ({', '.join(names)}) that you can't see here; other council "
+            "members may describe them. Don't guess what they show.")
+
+
 RULES_MAX = 2000  # characters of council rules sent with every prompt
 ROLE_MAX = 400    # characters of one model's role line
 
@@ -578,6 +639,7 @@ def keep_code_private(req, reg, enabled):
 
 def run(req):
     req = with_rules(req)
+    req, pics, pic_names = with_attachments(req)
     reg, enabled = load_models()
     enabled, kept_out = keep_code_private(req, reg, enabled)
     REG.clear()
@@ -602,12 +664,21 @@ def run(req):
     budget = Budget(mode, software=bool(req.get("repo")))
     name = lambda mid: reg[mid]["name"]
     emit(event="roles", architect=arch, critics=critics, mode=mode.value)
+    if pics:
+        blind = [name(m) for m in ([arch] + critics if req.get("direct") is None else req.get("direct") or [])
+                 if m in reg and m in enabled and not reg[m].get("image_args")]
+        if blind:
+            emit(event="note", text=", ".join(blind) + " can't see pictures here, so "
+                 + ("it works" if len(blind) == 1 else "they work") + " from your words and the others' replies.")
 
     def call(mid, prompt, what, effort=None):
         budget.charge_call()
         emit(event="thinking", agent=mid, name=name(mid), what=what)
+        sees = bool(reg[mid].get("image_args"))
+        if pics:
+            prompt = picture_note(pic_names, sees) + "\n\n" + prompt
         try:
-            return call_model(reg[mid], role_prompt(req, mid, prompt), effort)
+            return call_model(reg[mid], role_prompt(req, mid, prompt), effort, pics if sees else ())
         finally:
             emit(event="usage", agent=mid, **LAST_USAGE)  # one per call, even a failed one
 
