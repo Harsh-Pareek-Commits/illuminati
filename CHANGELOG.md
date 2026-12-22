@@ -3,6 +3,22 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.19.0 — 2026-12-22
+
+- **The council can draw.** Ask for a picture, diagram, chart, logo or icon and the model draws it (as SVG); the
+  chat shows it as a picture, and **Save picture** puts a PNG in Pictures/Illuminati. It works with every model.
+- Photos and video can't be made here for free: Gemini's image and video models (Imagen, Veo, Flash Image) are
+  paid-only on the API, OpenRouter's free models only write text, Claude makes no images, and Codex's image tool
+  isn't available in the safe no-tools mode the council runs in.
+- **Connectors.** Settings → Connectors adds MCP servers (https, with an optional token you paste; it's saved on
+  the phone and never shown again). The council's lead model, and any model you @mention, can ask the app to
+  run a connector's tools. Tools the server marks read-only run by themselves; anything else stops the chat with
+  a card showing exactly what will run, with **Allow once** and **Don't**. You can set each tool to run by
+  itself, ask first or off. Up to 4 tool uses per answer.
+- The models themselves still have no tools: the app runs each tool and gives the model the result as data.
+  Free-key models don't get connector data unless you let them see private data. Servers you sign in to through
+  a browser (like Gmail or Google Drive) aren't supported yet.
+
 ## 0.18.0 — 2026-12-22
 
 - **Attach files in a chat.** The + button next to the chat box picks pictures, videos, PDFs and text or code

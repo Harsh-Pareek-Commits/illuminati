@@ -4,6 +4,9 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-22 | Connectors run in the app, not in the models: a model asks with a ```tool block, Python runs the MCP call | Keeps every model in its tested no-tools mode (frozen security rule); the app can check, cap and ask before acting |
+| 2026-12-22 | Only tools the server marks read-only run without asking; everything else pauses the chat for an Allow card showing the exact call | Sends, deletes and payments must be the user's yes; tool results may carry injected instructions |
+| 2026-12-22 | Pictures are SVG drawn by the models and rendered by AndroidSVG (no scripts, no network) | Every model can do it with no paid image API; photo and video generation stay off until a free route exists |
 | 2026-12-22 | Attachments are prepared on the phone (resize, video stills, PDF pages) and read by the engine only from ~/.illuminati/attachments | No model here takes video or PDF in no-tools mode; one folder means an attachment path can't point anywhere else |
 | 2026-12-22 | Pictures go only to models with registry `image_args`; the others are told they can't see them | Never let a model pretend to have seen a picture; plug-and-play per model |
 | 2026-12-22 | `image_args` joins the safety fingerprint only when present; the app computes the same fingerprint | Adding it changes how a model runs (re-test), while other models keep their results; Settings shows the real status |

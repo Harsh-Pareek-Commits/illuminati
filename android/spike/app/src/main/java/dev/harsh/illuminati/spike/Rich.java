@@ -12,7 +12,8 @@ import java.util.List;
  * because tables don't fit a phone screen. Pure Java, no Android, so it can be checked anywhere.
  */
 final class Rich {
-    static final int TEXT = 0, CARDS = 1;
+    static final int TEXT = 0, CARDS = 1, PICTURE = 2;
+    static final int SVG_MAX = 200_000;
 
     static final class Card {
         String title = "", subtitle = "", image = "";
@@ -28,6 +29,8 @@ final class Rich {
         Seg(String text) { kind = TEXT; this.text = text; cards = null; }
 
         Seg(List<Card> cards) { kind = CARDS; text = null; this.cards = cards; }
+
+        Seg(int kind, String text) { this.kind = kind; this.text = text; cards = null; }
     }
 
     static List<Seg> split(String md) {
@@ -47,6 +50,17 @@ final class Rich {
                 if (cards != null && !cards.isEmpty()) {
                     flush(out, text);
                     out.add(new Seg(cards));
+                    i = j + 1;
+                    continue;
+                }
+            } else if (t.startsWith("```svg")) {  // a picture the model drew
+                StringBuilder svg = new StringBuilder();
+                int j = i + 1;
+                while (j < lines.length && !lines[j].trim().startsWith("```")) svg.append(lines[j++]).append('\n');
+                String v = svg.toString().trim();
+                if (j < lines.length && v.startsWith("<svg") && v.endsWith("</svg>") && v.length() <= SVG_MAX) {
+                    flush(out, text);
+                    out.add(new Seg(PICTURE, v));
                     i = j + 1;
                     continue;
                 }
@@ -81,6 +95,7 @@ final class Rich {
         StringBuilder b = new StringBuilder();
         for (Seg s : split(md)) {
             if (s.kind == TEXT) { b.append(s.text).append("\n\n"); continue; }
+            if (s.kind == PICTURE) { b.append("(a picture)\n\n"); continue; }
             for (Card c : s.cards) {
                 b.append("- **").append(c.title).append("**");
                 if (!c.subtitle.isEmpty()) b.append(": ").append(c.subtitle);
