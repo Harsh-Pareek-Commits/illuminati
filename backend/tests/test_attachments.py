@@ -107,3 +107,17 @@ def test_free_key_client_sends_pictures_as_data(tmp_path):
     assert part["image_url"]["url"] == "data:image/png;base64," + base64.b64encode(b"\x89PNG").decode()
     with pytest.raises(F.ApiError):
         F.image_part(str(tmp_path / "x.exe"))
+
+
+def test_a_picture_from_earlier_in_the_chat_is_marked_and_text_from_earlier_is_not_sent(adir):
+    (adir / "p.jpg").write_bytes(b"\xff\xd8jpeg")
+    (adir / "n.txt").write_text("old notes")
+    req, pics, names = E.with_attachments({"task": "make the picture blue", "attachments": [
+        {"name": "house.jpg", "kind": "image", "path": str(adir / "p.jpg"), "earlier": True},
+        {"name": "notes.txt", "kind": "text", "path": str(adir / "n.txt"), "earlier": True}]})
+    assert pics == [str(adir / "p.jpg")] and names == ["house.jpg (sent earlier in this chat)"]
+    assert req["task"] == "make the picture blue"
+
+    req, pics, _ = E.with_attachments({"task": "what's the capital of France?", "attachments": [
+        {"name": "house.jpg", "kind": "image", "path": str(adir / "p.jpg"), "earlier": True}]})
+    assert pics == []  # an unrelated message doesn't carry the old photo (tokens)

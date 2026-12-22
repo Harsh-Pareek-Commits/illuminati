@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable;
  * any size and follow the theme's colours. No image files, no icon library.
  */
 final class Icons extends Drawable {
-    enum Kind { BACK, CHEVRON, DOWN, PLUS, SEND, STOP, SETTINGS, SYNC, CODE, BRANCH, EDIT, COPY, SHARE, SPARK, CHECK, CHAT, MENU, FOLDER }
+    enum Kind { BACK, CHEVRON, DOWN, PLUS, SEND, STOP, SETTINGS, SYNC, CODE, BRANCH, EDIT, COPY, SHARE, SPARK, CHECK, CHAT, MENU, FOLDER, MIC }
 
     private final Kind kind;
     private final float strokePx;
@@ -42,6 +42,11 @@ final class Icons extends Drawable {
             case CHEVRON: poly(9, 5, 16, 12, 9, 19); break;
             case DOWN: poly(6, 9, 12, 15, 18, 9); break;
             case PLUS: poly(12, 5, 12, 19); poly(5, 12, 19, 12); break;
+            case MIC:  // microphone: capsule, cradle, stand
+                p.addRoundRect(new RectF(9, 3, 15, 14), 3, 3, Path.Direction.CW);
+                p.addArc(new RectF(5.5f, 5, 18.5f, 17.5f), 10, 160);
+                poly(12, 17.5f, 12, 21); poly(9, 21, 15, 21);
+                break;
             case SEND: poly(12, 19, 12, 5); poly(6, 11, 12, 5, 18, 11); break;
             case STOP: solid.addRoundRect(new RectF(7, 7, 17, 17), 2, 2, Path.Direction.CW); break;
             case SETTINGS:  // three sliders

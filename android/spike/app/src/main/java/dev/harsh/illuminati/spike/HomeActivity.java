@@ -151,6 +151,7 @@ public class HomeActivity extends Activity implements Council.Listener {
 
     @Override protected void onPause() {
         super.onPause();
+        stopSpeech(true);
         council.unlisten(this);
         stopPulses();
         ticker.removeCallbacks(syncTick);
@@ -1040,6 +1041,14 @@ public class HomeActivity extends Activity implements Council.Listener {
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(dp(34), dp(34));
         al.rightMargin = dp(8);
         tools.addView(attach, al);
+        micBtn = Theme.icon(this, Icons.Kind.MIC, SOFT);
+        micBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        micBtn.setBackground(Theme.oval(SURFACE2));
+        micBtn.setContentDescription("Speak your message");
+        micBtn.setOnClickListener(v -> toggleSpeech());
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(34), dp(34));
+        ml.rightMargin = dp(8);
+        tools.addView(micBtn, ml);
         modePill = sans("", 13, SOFT, Theme.sansMedium());
         modePill.setPadding(dp(12), dp(7), dp(10), dp(7));
         modePill.setBackground(Theme.rounded(this, SURFACE2, 0, 12));
@@ -1171,6 +1180,139 @@ public class HomeActivity extends Activity implements Council.Listener {
     private LinearLayout pendingRow;
     private String pendingChat;
 
+    // ---------- speaking instead of typing ----------
+    // The phone's own speech service turns speech into text; the words land in the chat box for you to check and
+    // send. Nothing is sent by itself. The app keeps no audio.
+    private static final int MIC_PERMISSION = 7302, SPEAK_INTENT = 7303;
+    private android.speech.SpeechRecognizer speech;
+    private ImageView micBtn;
+    private boolean listening;
+    private String speechBefore = "", speechAfter = "";
+
+    private void toggleSpeech() {
+        if (listening) { stopSpeech(false); return; }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
+            return;
+        }
+        startSpeech();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(request, perms, results);
+        if (request != MIC_PERMISSION) return;
+        if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) startSpeech();
+        else speechByDialog();  // the phone's own speech screen needs no microphone permission for this app
+    }
+
+    private void startSpeech() {
+        if (input == null) return;
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) { speechByDialog(); return; }
+        if (speech == null) {
+            speech = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            speech.setRecognitionListener(new android.speech.RecognitionListener() {
+                @Override public void onReadyForSpeech(android.os.Bundle b) { paintMic(true); }
+                @Override public void onBeginningOfSpeech() { }
+                @Override public void onRmsChanged(float db) {
+                    if (micBtn != null && listening) {
+                        float s = 1f + Math.max(0f, Math.min(db, 10f)) / 40f;  // a gentle pulse with your voice
+                        micBtn.setScaleX(s);
+                        micBtn.setScaleY(s);
+                    }
+                }
+                @Override public void onBufferReceived(byte[] b) { }
+                @Override public void onEndOfSpeech() { }
+                @Override public void onError(int error) {
+                    boolean nothing = error == android.speech.SpeechRecognizer.ERROR_NO_MATCH
+                            || error == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+                    stopSpeech(true);
+                    if (error == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) speechByDialog();
+                    else if (error == android.speech.SpeechRecognizer.ERROR_NETWORK
+                            || error == android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
+                        toast("Speech needs a connection right now. Try again, or type.");
+                    else if (nothing) toast("I didn't catch that. Tap the microphone and speak again.");
+                    else if (error != android.speech.SpeechRecognizer.ERROR_CLIENT) toast("Speech stopped. Tap the microphone to try again.");
+                }
+                @Override public void onResults(android.os.Bundle b) {
+                    putSpeech(first(b), true);
+                    stopSpeech(true);
+                }
+                @Override public void onPartialResults(android.os.Bundle b) { putSpeech(first(b), false); }
+                @Override public void onEvent(int t, android.os.Bundle b) { }
+            });
+        }
+        String now = input.getText().toString();
+        int at = Math.max(0, Math.min(input.getSelectionStart(), now.length()));
+        speechBefore = now.substring(0, at);
+        speechAfter = now.substring(at);
+        Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        i.putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 2500L);  // room to pause
+        listening = true;
+        paintMic(true);
+        input.setHint("Listening\u2026 speak now");
+        try { speech.startListening(i); } catch (Exception e) { stopSpeech(true); speechByDialog(); }
+    }
+
+    private static String first(android.os.Bundle b) {
+        java.util.ArrayList<String> r = b == null ? null : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+        return r == null || r.isEmpty() ? "" : r.get(0);
+    }
+
+    /** Your words go where the cursor was, keeping what you'd typed before and after. */
+    private void putSpeech(String said, boolean last) {
+        if (input == null || said == null || said.trim().isEmpty()) return;
+        String gap = speechBefore.isEmpty() || speechBefore.endsWith(" ") || speechBefore.endsWith("\n") ? "" : " ";
+        String words = said.trim();
+        if (speechBefore.trim().isEmpty() || speechBefore.trim().matches("(?s).*[.!?]$"))
+            words = Character.toUpperCase(words.charAt(0)) + words.substring(1);
+        String head = speechBefore + gap + words;
+        String tail = speechAfter.isEmpty() || speechAfter.startsWith(" ") ? speechAfter : " " + speechAfter;
+        input.setText(head + tail);
+        input.setSelection(Math.min(head.length(), input.length()));
+        if (last) { speechBefore = head; speechAfter = tail; }
+    }
+
+    /** quietly=false (you tapped the microphone again): stop listening and keep what you said, which still
+     *  arrives in onResults. quietly=true: drop the recognizer (results came, an error, or you left the chat). */
+    private void stopSpeech(boolean quietly) {
+        boolean was = listening;
+        listening = false;
+        if (speech != null) {
+            try {
+                if (was && !quietly) speech.stopListening();
+                else { speech.cancel(); speech.destroy(); speech = null; }
+            } catch (Exception ignored) { speech = null; }
+        }
+        paintMic(false);
+        if (input != null) input.setHint("Ask the council, or @mention one model\u2026");
+    }
+
+    private void paintMic(boolean on) {
+        if (micBtn == null) return;
+        micBtn.setImageDrawable(new Icons(Icons.Kind.MIC, on ? ON_GOLD : SOFT, dp(2f)));
+        micBtn.setBackground(Theme.oval(on ? GOLD : SURFACE2));
+        if (!on) { micBtn.setScaleX(1f); micBtn.setScaleY(1f); }
+    }
+
+    /** No speech service the app can use directly: the phone's own speech screen, if it has one. */
+    private void speechByDialog() {
+        Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak your message");
+        if (input != null) {
+            String now = input.getText().toString();
+            int at = Math.max(0, Math.min(input.getSelectionStart(), now.length()));
+            speechBefore = now.substring(0, at);
+            speechAfter = now.substring(at);
+        }
+        try { startActivityForResult(i, SPEAK_INTENT); }
+        catch (Exception e) { toast("This phone has no speech service. Install or turn on Google voice typing to speak messages."); }
+    }
+
     private void pickFiles() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1182,6 +1324,13 @@ public class HomeActivity extends Activity implements Council.Listener {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SPEAK_INTENT) {
+            if (result == RESULT_OK && data != null) {
+                java.util.ArrayList<String> r = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+                if (r != null && !r.isEmpty()) putSpeech(r.get(0), true);
+            }
+            return;
+        }
         if (request != PICK_FILES || result != RESULT_OK || data == null || chatId == null) return;
         List<android.net.Uri> uris = new ArrayList<>();
         if (data.getClipData() != null)
