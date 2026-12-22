@@ -156,7 +156,9 @@ final class Council {
         JSONObject proj = st.projectOfChat(chatId);
         JSONObject req = new JSONObject();
         Store.set(req, "task", task != null ? task : text);
-        if (hasFiles) Store.set(req, "attachments", attachments);
+        Store.set(req, "question", text);
+        org.json.JSONArray sendFiles = withEarlierPictures(st, chatId, attachments);
+        if (sendFiles.length() > 0) Store.set(req, "attachments", sendFiles);
         if (Connectors.anyEnabled(runtime)) Store.set(req, "use_connectors", true);
         if (approvedCalls != null && approvedCalls.length() > 0) Store.set(req, "approved_calls", approvedCalls);
         Store.set(req, "instructions", proj == null ? "" : proj.optString("instructions"));
@@ -386,6 +388,41 @@ final class Council {
             Store.set(h, "who", who);
             Store.set(h, "text", t.length() > 1500 ? t.substring(0, 1500) : t);
             out.put(h);
+        }
+        return out;
+    }
+
+    /**
+     * The files sent with this message, plus, when it has no picture, the pictures of the latest earlier message
+     * that had some ("make it blue" after a photo), marked earlier. Only recent messages count.
+     */
+    static org.json.JSONArray withEarlierPictures(Store st, String chatId, org.json.JSONArray attachments) {
+        org.json.JSONArray out = new org.json.JSONArray();
+        boolean hasPicture = false;
+        for (int i = 0; attachments != null && i < attachments.length(); i++) {
+            JSONObject a = attachments.optJSONObject(i);
+            if (a == null) continue;
+            out.put(a);
+            if ("image".equals(a.optString("kind"))) hasPicture = true;
+        }
+        if (hasPicture) return out;
+        List<JSONObject> past = st.messages(chatId);
+        for (int i = past.size() - 2; i >= Math.max(0, past.size() - 1 - RECENT); i--) {  // the new message is last
+            JSONObject m = past.get(i);
+            org.json.JSONArray files = "user".equals(m.optString("role")) ? m.optJSONArray("attachments") : null;
+            if (files == null) continue;
+            int added = 0;
+            for (int j = 0; j < files.length(); j++) {
+                JSONObject a = files.optJSONObject(j);
+                if (a == null || !"image".equals(a.optString("kind"))) continue;
+                try {
+                    JSONObject e = new JSONObject(a.toString());
+                    e.put("earlier", true);
+                    out.put(e);
+                    added++;
+                } catch (Exception ignored) { }
+            }
+            if (added > 0) break;
         }
         return out;
     }

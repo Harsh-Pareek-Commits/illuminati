@@ -102,16 +102,82 @@ def makers(enabled):
 IMAGE_BLOCK = re.compile(r"```image\s*\n(.*?)```", re.S)
 
 
+def parse_image_requests(text, limit=4):
+    """Every ```image block's prompt, in order (at most `limit`)."""
+    out = []
+    for m in IMAGE_BLOCK.finditer(str(text or "")):
+        try:
+            r = json.loads(m.group(1))
+        except ValueError:
+            continue
+        p = r.get("prompt") if isinstance(r, dict) else None
+        if isinstance(p, str) and p.strip():
+            out.append(p.strip()[:2000])
+        if len(out) >= limit:
+            break
+    return out
+
+
 def parse_image_request(text):
-    m = IMAGE_BLOCK.search(str(text or ""))
-    if not m:
-        return None
-    try:
-        r = json.loads(m.group(1))
-    except ValueError:
-        return None
-    p = r.get("prompt") if isinstance(r, dict) else None
-    return str(p).strip()[:2000] if isinstance(p, str) and p.strip() else None
+    found = parse_image_requests(text, 1)
+    return found[0] if found else None
+
+
+# "make/generate/create ... image(s)/picture(s)/photo(s)" in the user's own message, typos like "genarate" included.
+WANTS_PICTURE = re.compile(
+    r"\b(gen\w{0,4}rate|make|create|draw|render|produce|design|show me|give me|redo|repaint)\b"
+    r"[^.?!\n]{0,60}?\b(images?|pictures?|photos?|pics?|renders?|renderings?|mock-?ups?|visuals?|previews?)\b",
+    re.I)
+MENTIONS_PICTURE = re.compile(r"\b(photos?|pictures?|images?|pics?|screenshots?|selfies?)\b", re.I)
+QUESTION_ABOUT = re.compile(r"^\s*(why|how|what|when|where|which|who|is|are|does|do)\b", re.I)
+
+
+def wants_picture(req):
+    """The user's own message asks for pictures to be made (not a question about pictures, not a code task)."""
+    text = str(req.get("question") or req.get("task") or "")[:600]
+    if req.get("repo") or req.get("allow_changes") or QUESTION_ABOUT.search(text):
+        return False
+    return bool(WANTS_PICTURE.search(text))
+
+
+def picture_status(enabled, name):
+    """Why no model will make a picture: not tested yet, or tested and none could."""
+    untested = [m for m in enabled if (CAPS_DATA.get(m) or {}).get("makes_images") is None]
+    if untested:
+        who = ("None of your models has" if len(untested) == len(enabled)
+               else ", ".join(name(m) for m in untested) + (" hasn't" if len(untested) == 1 else " haven't"))
+        return (who + " run the picture test yet, so no one can make pictures here. Open Settings and run the safety "
+                "tests once: the models whose plan can make pictures (Codex, Antigravity) will then make them. Until "
+                "then the council can only sketch drawings.")
+    return ("No model could make a picture in its picture test (" + ", ".join(name(m) for m in enabled)
+            + " tried), so the council can only sketch drawings. Check each app's plan and sign-in, then run the "
+            "safety tests again in Settings.")
+
+
+def p_pictures(req, makers_names, refs):
+    parts = ["The user wants pictures made. " + ", ".join(makers_names) + " will make them with their own image "
+             "tools. Your job is only to write what each picture should show; don't say you can't make pictures.",
+             "Reply with ONLY fenced blocks marked image, one per picture (at most 4), and nothing else, like:\n"
+             "```image\n{\"prompt\": \"a complete description of the picture\"}\n```\n"
+             "Each prompt must stand alone: the image makers see nothing else"
+             + (" except the user's photo, so describe what to change on it and say to keep everything else the same"
+                if refs else "") + ". Use the conversation to know what to show (for example one picture per option "
+             "discussed). Video can't be made here."]
+    mem = memory_text(req)
+    if mem:
+        parts.append(mem)
+    if req.get("context"):
+        parts.append("Earlier result in this chat:\n" + str(req["context"])[-CONTEXT_MAX:])
+    if req.get("history"):
+        parts.append("Recent conversation in this chat:\n" + history_text(req, with_context=True))
+    parts.append("Request:\n" + str(req["task"]))
+    return "\n\n".join(parts)
+
+
+def fallback_picture_prompt(req):
+    """When no model wrote the prompts: the user's words with the recent conversation, for the maker to read."""
+    convo = history_text(req, items=4, each=600)
+    return (str(req["task"])[:600] + ("\n\nConversation so far (for what to show):\n" + convo if convo else ""))[:2000]
 
 
 def picture_how(names):
@@ -125,9 +191,23 @@ MAKE_PROMPT = ("Generate this image with your image generation tool. Make the ac
                "words and don't write code. Image: ")
 
 
-def generate_picture(entry, prompt, run_id, agent):
-    """One picture from a model's own image tool, run exactly as tested. Returns (paths, seconds)."""
-    argv, stdin_text = argv_and_input(entry, MAKE_PROMPT + prompt)
+REF_PROMPT = ("Start from the attached picture(s): keep the subject, its shape and the view the same, and change only "
+              "what's described. ")
+
+
+def file_hash(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def generate_picture(entry, prompt, run_id, agent, refs=()):
+    """One picture from a model's own image tool, run exactly as tested. refs: the user's pictures, given to a
+    model that takes pictures so it works from them. Returns (paths, seconds)."""
+    refs = list(refs) if entry.get("image_args") else []
+    argv, stdin_text = argv_and_input(entry, MAKE_PROMPT + (REF_PROMPT if refs else "") + prompt, None, refs)
     work = tempfile.mkdtemp(prefix="picture-")
     since, t0 = time.time() - 1, time.time()
     try:
@@ -141,7 +221,9 @@ def generate_picture(entry, prompt, run_id, agent):
                                ("quota", entry.get("quota_error_patterns", []))):
                 if any(re.search(x, out, re.IGNORECASE) for x in pats):
                     raise CallError(kind, out[-300:])
-        saved = P.keep(P.new_files(P.roots_for(work), since), P.from_output(p.stdout or ""), run_id, agent)
+        ref_hashes = {file_hash(r) for r in refs}
+        found = [f for f in P.new_files(P.roots_for(work), since) if file_hash(f) not in ref_hashes]  # not a copy of the input
+        saved = P.keep(found, P.from_output(p.stdout or ""), run_id, agent)
     except subprocess.TimeoutExpired as e:
         raise CallError("timeout", f"no picture in {CALL_TIMEOUT} s") from e
     except OSError as e:
@@ -641,11 +723,17 @@ def with_attachments(req):
     """Text files go into the request for every model; pictures are collected for models that can see them.
     Returns (req, pictures, names of pictures)."""
     pics, names, texts, size = [], [], [], 0
+    # An earlier picture costs tokens on every call, so it goes only when this message is about pictures.
+    about_pictures = wants_picture(req) or bool(MENTIONS_PICTURE.search(str(req.get("question") or req.get("task") or "")[:600]))
     for a in req.get("attachments") or []:
         path = safe_attachment(a.get("path"))
         name = re.sub(r"[\r\n`]", " ", str(a.get("name") or "file"))[:120]
         if not path:
             continue
+        if a.get("earlier"):  # the latest picture sent earlier in the chat, for "make it blue" follow-ups
+            if a.get("kind") != "image" or not about_pictures:
+                continue
+            name += " (sent earlier in this chat)"
         if a.get("kind") == "image" and path.lower().endswith(IMAGE_EXT):
             if len(pics) < IMAGES_MAX:
                 pics.append(path)
@@ -830,15 +918,20 @@ def run(req):
     if mk:
         req = dict(req, picture_makers=[name(m) for m in mk])
 
-    def run_pictures(prompt, who):
-        """Every model that can make pictures on its own plan makes one; the others don't."""
+    def run_pictures(prompts, who):
+        """Pictures from the models whose own plan makes them. One prompt: every such model makes it. Several
+        prompts: they're shared out in turn, at most 4 pictures in all. The user's pictures go along as the base."""
+        if isinstance(prompts, str):
+            prompts = [prompts]
+        jobs = [(p, m) for p in prompts[:1] for m in who] if len(prompts) == 1 else \
+            [(p, who[i % len(who)]) for i, p in enumerate(prompts[:4])]
         made = []
         run_id = str(req.get("run_id") or int(time.time()))
-        for m in who:
+        for prompt, m in jobs[:4]:
             budget.charge_call()
             emit(event="thinking", agent=m, name=name(m), what="making a picture")
             try:
-                paths, secs = generate_picture(reg[m], prompt, run_id, m)
+                paths, secs = generate_picture(reg[m], prompt, run_id, m, pics)
             except CallError as e:
                 emit(event="note", text=f"{name(m)} couldn't make a picture ({e.kind}).")
                 continue
@@ -851,9 +944,14 @@ def run(req):
             emit(event="message", agent=m, name=name(m), role="member", kind="picture", version=0,
                  text=f"Here's my picture for: {prompt[:300]}", images=paths, seconds=round(secs, 1))
         if not made:
-            return finish(RunState.FAILED, None, "No picture came back. " + ", ".join(name(m) for m in who)
+            return finish(RunState.FAILED, None, "No picture came back. " + ", ".join(sorted({name(m) for _, m in jobs}))
                           + " tried; their plan or app may not allow pictures from here right now.")
-        return finish(RunState.ANSWERED, f"Pictures by {', '.join(name(m) for m in made)} for: {prompt[:300]}", "")
+        who_made = ", ".join(dict.fromkeys(name(m) for m in made))
+        return finish(RunState.ANSWERED, f"Pictures by {who_made}: " + " | ".join(dict.fromkeys(p[:200] for p, _ in jobs)), "")
+
+    asked_for_picture = wants_picture(req)
+    if asked_for_picture and not mk and req.get("direct") is None:
+        emit(event="note", text=picture_status(enabled, name))
 
     def needs_ok(n):
         c = n.call
@@ -863,6 +961,14 @@ def run(req):
                                 "tool": c["tool"], "arguments": c["arguments"], "agent": n.mid})
 
     if req.get("direct") is not None:
+        maker_ids = [m for m in (req.get("direct") or []) if m in mk]
+        if asked_for_picture and maker_ids:  # @mentioned a model that makes pictures: it makes one, no talk first
+            try:
+                return run_pictures(fallback_picture_prompt(req), maker_ids)
+            except BudgetExceeded as e:
+                return fail_from(e, None, maker_ids[0], name)
+        if asked_for_picture and not mk:
+            emit(event="note", text=picture_status(enabled, name))
         try:
             return run_direct(req, reg, enabled, call, name, tool_loop,
                               lambda mid, p: run_pictures(p, [mid]) if mid in mk else None)
@@ -878,17 +984,35 @@ def run(req):
         except (CallError, BudgetExceeded) as e:
             return fail_from(e, None, arch, name)
 
+    if asked_for_picture and mk:
+        # The user asked for pictures and some models can make them: the architect only writes what each picture
+        # shows (even one that can't make pictures itself), then the makers make them. No debate over a picture.
+        try:
+            text, _ = call(arch, p_pictures(req, [name(m) for m in mk], pics), "describing the pictures")
+            prompts = parse_image_requests(text)
+        except CallError:
+            prompts = []
+        except BudgetExceeded as e:
+            return fail_from(e, None, arch, name)
+        prompts = prompts or [fallback_picture_prompt(req)]
+        emit(event="note", text=", ".join(name(m) for m in mk) + " will make "
+             + ("the picture." if len(prompts) == 1 else f"{min(len(prompts), 4)} pictures."))
+        try:
+            return run_pictures(prompts, mk)
+        except BudgetExceeded as e:
+            return fail_from(e, None, arch, name)
+
     try:
         draft, secs = tool_loop(arch, lambda: p_draft(req), "drafting")
     except NeedsApproval as n:
         return needs_ok(n)
     except (CallError, BudgetExceeded) as e:
         return fail_from(e, None, arch, name)
-    wanted_picture = parse_image_request(draft) if mk else None
-    if wanted_picture:
-        emit(event="note", text=f"{name(arch)} asked for a picture: " + ", ".join(name(m) for m in mk) + " will make one.")
+    wanted_pictures = parse_image_requests(draft) if mk else []
+    if wanted_pictures:
+        emit(event="note", text=f"{name(arch)} asked for a picture: " + ", ".join(name(m) for m in mk) + " will make it.")
         try:
-            return run_pictures(wanted_picture, mk)
+            return run_pictures(wanted_pictures, mk)
         except BudgetExceeded as e:
             return fail_from(e, None, arch, name)
     if results:  # critics check the answer against the same data; free-key critics don't get it unless allowed

@@ -3,6 +3,23 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.21.0 — 2026-12-22
+
+- **Speak instead of typing.** The chat box has a microphone button. Tap it and speak; your words appear in the
+  box as you talk, where the cursor was. Check them and tap Send; nothing is sent by itself. Tap the microphone
+  again to stop. The first time, Android asks to allow the microphone. Your phone's own speech service (usually
+  Google's) turns the speech into text; the app keeps no audio. With no permission or no speech service in the app,
+  it opens the phone's own speech screen instead.
+- **"Generate the images" now makes pictures.** Before, a picture was made only when the lead model wrote a picture
+  request, and Claude (which can't make pictures) answered "I can't" instead. Now, when you ask for pictures, the
+  lead model only writes what each picture shows, and the models whose plan makes pictures make them. Several
+  pictures (for example one per colour scheme) are shared out between those models, up to 4.
+- **Your photo goes along.** Ask "generate the images" (or anything about a photo or picture) after sending a photo,
+  and the latest photo from earlier in the chat goes with the message, so picture models work from your real
+  house, not a made-up one. Messages that aren't about pictures don't carry it, to save tokens.
+- **Told plainly when no one can make pictures.** If no model has run the picture test yet, the chat says to run
+  the safety tests in Settings; if they ran and none could, it says so.
+
 ## 0.20.0 — 2026-12-22
 
 - **Pictures from your paid plans.** Any council model whose own app can make pictures on your plan now makes
