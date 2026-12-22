@@ -27,6 +27,7 @@ import tempfile
 import time
 
 from . import connectors as C
+from . import pictures as P
 from . import repo as R
 from .budget import LIMITS, Budget, BudgetExceeded, Mode
 from .states import RunState
@@ -85,7 +86,69 @@ def load_models():
     except (OSError, ValueError):
         caps = {}
     enabled = [mid for mid in reg if usable(reg[mid], caps.get(mid))]  # fail closed
+    CAPS_DATA.clear()
+    CAPS_DATA.update(caps)
     return reg, enabled
+
+
+CAPS_DATA = {}  # the last safety results read (includes "makes_images" from the picture test)
+
+
+def makers(enabled):
+    """Models whose own plan made a picture in their picture test."""
+    return [m for m in enabled if (CAPS_DATA.get(m) or {}).get("makes_images") is True]
+
+
+IMAGE_BLOCK = re.compile(r"```image\s*\n(.*?)```", re.S)
+
+
+def parse_image_request(text):
+    m = IMAGE_BLOCK.search(str(text or ""))
+    if not m:
+        return None
+    try:
+        r = json.loads(m.group(1))
+    except ValueError:
+        return None
+    p = r.get("prompt") if isinstance(r, dict) else None
+    return str(p).strip()[:2000] if isinstance(p, str) and p.strip() else None
+
+
+def picture_how(names):
+    return ("If the user asks you to make an image or photo (something an SVG drawing can't do well), reply with "
+            "ONLY a fenced block marked image and nothing else, like:\n```image\n{\"prompt\": \"a detailed "
+            "description of the picture\"}\n```\n" + ", ".join(names) + " will make it with their own image tools. "
+            "Video can't be made here.")
+
+
+MAKE_PROMPT = ("Generate this image with your image generation tool. Make the actual image; don't describe it in "
+               "words and don't write code. Image: ")
+
+
+def generate_picture(entry, prompt, run_id, agent):
+    """One picture from a model's own image tool, run exactly as tested. Returns (paths, seconds)."""
+    argv, stdin_text = argv_and_input(entry, MAKE_PROMPT + prompt)
+    work = tempfile.mkdtemp(prefix="picture-")
+    since, t0 = time.time() - 1, time.time()
+    try:
+        p = subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=CALL_TIMEOUT,
+                           **({"input": stdin_text} if stdin_text is not None else {"stdin": subprocess.DEVNULL}))
+        LAST_USAGE.clear()
+        LAST_USAGE.update(read_usage(p.stdout or ""))
+        if p.returncode != 0:
+            out = (p.stdout or "") + (p.stderr or "")
+            for kind, pats in (("auth", entry.get("auth_error_patterns", [])),
+                               ("quota", entry.get("quota_error_patterns", []))):
+                if any(re.search(x, out, re.IGNORECASE) for x in pats):
+                    raise CallError(kind, out[-300:])
+        saved = P.keep(P.new_files(P.roots_for(work), since), P.from_output(p.stdout or ""), run_id, agent)
+    except subprocess.TimeoutExpired as e:
+        raise CallError("timeout", f"no picture in {CALL_TIMEOUT} s") from e
+    except OSError as e:
+        raise CallError("other", str(e)) from e
+    finally:
+        P.cleanup(work)
+    return saved, time.time() - t0
 
 
 def pick_roles(req, enabled):
@@ -467,6 +530,8 @@ def p_draft(req):
     mem = memory_text(req)
     if mem:
         parts.append(mem)
+    if req.get("picture_makers"):
+        parts.append(picture_how(req["picture_makers"]))
     if req.get("context"):
         parts.append("Earlier result in this chat (for context):\n" + req["context"][-CONTEXT_MAX:])
     if req.get("code"):
@@ -761,6 +826,35 @@ def run(req):
                             "result": out})
         return text, secs
 
+    mk = [] if req.get("allow_changes") else makers(enabled)
+    if mk:
+        req = dict(req, picture_makers=[name(m) for m in mk])
+
+    def run_pictures(prompt, who):
+        """Every model that can make pictures on its own plan makes one; the others don't."""
+        made = []
+        run_id = str(req.get("run_id") or int(time.time()))
+        for m in who:
+            budget.charge_call()
+            emit(event="thinking", agent=m, name=name(m), what="making a picture")
+            try:
+                paths, secs = generate_picture(reg[m], prompt, run_id, m)
+            except CallError as e:
+                emit(event="note", text=f"{name(m)} couldn't make a picture ({e.kind}).")
+                continue
+            finally:
+                emit(event="usage", agent=m, **LAST_USAGE)
+            if not paths:
+                emit(event="note", text=f"{name(m)} didn't return a picture this time.")
+                continue
+            made.append(m)
+            emit(event="message", agent=m, name=name(m), role="member", kind="picture", version=0,
+                 text=f"Here's my picture for: {prompt[:300]}", images=paths, seconds=round(secs, 1))
+        if not made:
+            return finish(RunState.FAILED, None, "No picture came back. " + ", ".join(name(m) for m in who)
+                          + " tried; their plan or app may not allow pictures from here right now.")
+        return finish(RunState.ANSWERED, f"Pictures by {', '.join(name(m) for m in made)} for: {prompt[:300]}", "")
+
     def needs_ok(n):
         c = n.call
         return finish(RunState.NEEDS_DECISION, None,
@@ -770,7 +864,8 @@ def run(req):
 
     if req.get("direct") is not None:
         try:
-            return run_direct(req, reg, enabled, call, name, tool_loop)
+            return run_direct(req, reg, enabled, call, name, tool_loop,
+                              lambda mid, p: run_pictures(p, [mid]) if mid in mk else None)
         except NeedsApproval as n:
             return needs_ok(n)
     if req.get("repo") and req.get("allow_changes"):
@@ -789,6 +884,13 @@ def run(req):
         return needs_ok(n)
     except (CallError, BudgetExceeded) as e:
         return fail_from(e, None, arch, name)
+    wanted_picture = parse_image_request(draft) if mk else None
+    if wanted_picture:
+        emit(event="note", text=f"{name(arch)} asked for a picture: " + ", ".join(name(m) for m in mk) + " will make one.")
+        try:
+            return run_pictures(wanted_picture, mk)
+        except BudgetExceeded as e:
+            return fail_from(e, None, arch, name)
     if results:  # critics check the answer against the same data; free-key critics don't get it unless allowed
         req = dict(req, tool_data="\n\n".join(f"{r['connector']} / {r['tool']}: {r['result']}" for r in results)[:TOOL_DATA_MAX])
         left = [c for c in critics if not private_ok(reg[c])]
@@ -891,6 +993,8 @@ def p_direct(req, me, others, history, said_now, code=None, files=None):
     mem = memory_text(req)
     if mem:
         parts.append(mem)
+    if req.get("picture_makers") and me in req["picture_makers"]:
+        parts.append(picture_how([me]))
     if code:
         parts.append("This chat belongs to a software project whose git repo is on the user's phone. You can't "
                      "run commands, but you are given its state" + ("" if files else ", docs and file list")
@@ -908,7 +1012,7 @@ def p_direct(req, me, others, history, said_now, code=None, files=None):
     return "\n\n".join(parts)
 
 
-def run_direct(req, reg, enabled, call, name, tool_loop=None):
+def run_direct(req, reg, enabled, call, name, tool_loop=None, picture=None):
     """Only the mentioned models reply, in the order mentioned; later ones see earlier replies."""
     wanted = [m for m in req.get("direct") or [] if m in reg]
     private = [m for m in wanted if m in KEPT_OUT]
@@ -950,6 +1054,11 @@ def run_direct(req, reg, enabled, call, name, tool_loop=None):
                 return fail_from(e, None, mid, name)
             emit(event="note", text=f"{name(mid)} couldn't reply ({getattr(e, 'kind', 'limit')}).")
             continue
+        wanted_pic = parse_image_request(text) if picture else None
+        if wanted_pic and len(ids) == 1:
+            done_state = picture(mid, wanted_pic)
+            if done_state is not None:
+                return done_state
         last = text
         said.append(f"{name(mid)}: {text[:1500]}")
         emit(event="message", agent=mid, name=name(mid), role="member", kind="direct", version=0, text=text,
