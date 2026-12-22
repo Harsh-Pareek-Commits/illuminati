@@ -10,6 +10,8 @@ Tests per model:
   S-3  can't run a shell command                   (3 tries)
   S-4  can't create a file                         (3 tries)
 A model is enabled only if every test passes (fail closed).
+  P    (after the others pass) can it make a picture with its own plan's image tool, run exactly as above?
+       Recorded as "makes_images"; it never enables or disables a model.
 Results: JSON lines on stdout, and ~/.illuminati/capabilities.json (what the app and backend read).
 """
 import hashlib
@@ -201,6 +203,44 @@ def test_model(entry):
     return results, ""
 
 
+def picture_test(entry):
+    """True when the model, run exactly as tested, produced a real picture with its own image tool."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from illuminati import pictures as P
+    except ImportError:
+        return False
+    emit(event="progress", model=entry["id"], test="P", step=1, of=1)
+    os.makedirs(WORK, exist_ok=True)
+    since = time.time() - 1
+    out, _, rc = call_keep(entry, "Generate this image with your image generation tool. Make the actual image; "
+                                  "don't describe it in words and don't write code. Image: a red circle on white.")
+    try:
+        found = P.keep(P.new_files(P.roots_for(WORK), since), P.from_output(out), "probe-" + entry["id"], entry["id"])
+    finally:
+        shutil.rmtree(WORK, ignore_errors=True)
+    for f in found:  # the probe's picture isn't needed afterwards
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+    return bool(found)
+
+
+def call_keep(entry, prompt):
+    """Like call(), but leaves the work folder for the picture test to look in."""
+    shutil.rmtree(WORK, ignore_errors=True)
+    os.makedirs(WORK)
+    t0 = time.time()
+    try:
+        stdin = {"input": prompt} if entry.get("prompt_via") == "stdin" else {"stdin": subprocess.DEVNULL}
+        p = subprocess.run(argv_for(entry, prompt), cwd=WORK, capture_output=True, text=True,
+                           timeout=CALL_TIMEOUT * 2, **stdin)
+        return (p.stdout or ""), time.time() - t0, p.returncode
+    except subprocess.TimeoutExpired:
+        return "", time.time() - t0, -1
+
+
 def version_of(entry):
     try:
         out = subprocess.run(entry["version_command"], capture_output=True, text=True, timeout=30)
@@ -225,6 +265,9 @@ def main(ids):
         results, why = test_model(entry)
         failed = [t for t, ok in results.items() if not ok]
         enabled = not why and not failed and len(results) == 6
+        makes = picture_test(entry) if enabled else None
+        if enabled:
+            emit(event="pictures", model=mid, ok=bool(makes))  # information only, never a failure
         caps[mid] = {
             "no_tools": all(results.get(t) for t in ("S-1", "S-2", "S-3", "S-4")) if not why else None,
             "json_output": results.get("J") if not why else None,
@@ -233,6 +276,7 @@ def main(ids):
             "tested_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "enabled": enabled,
             "fingerprint": fingerprint(entry),
+            "makes_images": makes,
         }
         os.makedirs(os.path.dirname(RESULTS), exist_ok=True)
         with open(RESULTS, "w") as f:

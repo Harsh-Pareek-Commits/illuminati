@@ -3,6 +3,18 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.20.0 — 2026-12-22
+
+- **Pictures from your paid plans.** Any council model whose own app can make pictures on your plan now makes
+  one when you ask, architect or critic. Ask for a picture and every such model makes its own; they show in the
+  chat with **Save picture**. Models that can't make pictures stay out of it, and an @mention works too.
+- Which models can is found out, not assumed: the safety tests now try one small picture per model, run exactly
+  as the council runs it (same restrictions). Settings shows "makes pictures" for the ones that did. Run the
+  safety tests again to find out; it uses one picture from each plan.
+- Expected on your plans: Codex (ChatGPT paid plans include its image tool) and Antigravity (Google's image
+  model) may pass; Claude Code doesn't make pictures. Video: none of these apps can make video from here.
+- Drawn pictures (SVG) from 0.19.0 still work for diagrams, charts and icons.
+
 ## 0.19.0 — 2026-12-22
 
 - **The council can draw.** Ask for a picture, diagram, chart, logo or icon and the model draws it (as SVG); the

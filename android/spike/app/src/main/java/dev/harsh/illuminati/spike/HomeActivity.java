@@ -1354,7 +1354,7 @@ public class HomeActivity extends Activity implements Council.Listener {
         }
         String key = chatId + ":" + index;
         boolean direct = fin != null && "ANSWERED".equals(fin.optString("state"));
-        for (JSONObject m : debate) direct |= "direct".equals(m.optString("kind"));
+        for (JSONObject m : debate) direct |= "direct".equals(m.optString("kind")) || "picture".equals(m.optString("kind"));
         boolean open = direct || !collapsedTurns.contains(key);
 
         if (open || live) {
@@ -1994,6 +1994,12 @@ public class HomeActivity extends Activity implements Council.Listener {
             }
             bubble.addView(gap(answerPreview(code ? "Updated plan" : "Revised answer", m.optString("text")), reply.isEmpty() ? 0 : 10, 0));
             if (code) bubble.addView(gap(filesLine(m.optJSONArray("files")), 8, 0));
+        } else if ("picture".equals(kind)) {  // made with the model's own plan
+            TextView t = sans(m.optString("text"), 14, SOFT, Theme.sans());
+            t.setLineSpacing(dp(1), 1.15f);
+            bubble.addView(t);
+            org.json.JSONArray imgs = m.optJSONArray("images");
+            for (int i = 0; imgs != null && i < imgs.length(); i++) bubble.addView(gap(madePicture(imgs.optString(i)), 10, 0));
         } else if ("direct".equals(kind)) {
             bubble.addView(richText(m.optString("text"), 15.5f, TEXT));
             String reply = m.optString("text");
@@ -2095,6 +2101,62 @@ public class HomeActivity extends Activity implements Council.Listener {
             box.addView(t);
         }
         return box;
+    }
+
+    /** A picture file a model made, shown at the bubble's width, with Save. Only files the engine kept are read. */
+    private View madePicture(String runtimePath) {
+        LinearLayout box = column();
+        java.io.File f = Attachments.local(council.runtime(), runtimePath);
+        android.graphics.Bitmap bmp = null;
+        if (f != null && f.isFile() && f.length() < 16L * 1024 * 1024) {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+            int sample = 1;
+            while (o.outWidth / sample > 1400) sample *= 2;
+            android.graphics.BitmapFactory.Options d = new android.graphics.BitmapFactory.Options();
+            d.inSampleSize = sample;
+            bmp = android.graphics.BitmapFactory.decodeFile(f.getPath(), d);
+        }
+        if (bmp == null) {
+            box.addView(sans("The picture is no longer on the phone.", 12.5f, MUTED, Theme.sans()));
+            return box;
+        }
+        ImageView iv = new ImageView(this);
+        iv.setAdjustViewBounds(true);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setImageBitmap(bmp);
+        iv.setClipToOutline(true);
+        iv.setBackground(Theme.rounded(this, BG, HAIR, 12));
+        box.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView save = sans("Save picture", 12.5f, GOLD, Theme.sansMedium());
+        save.setPadding(0, dp(8), 0, 0);
+        java.io.File file = f;
+        save.setOnClickListener(v -> saveFileToPictures(file));
+        box.addView(save);
+        return box;
+    }
+
+    private void saveFileToPictures(java.io.File f) {
+        if (android.os.Build.VERSION.SDK_INT < 29) { toast("Saving pictures needs Android 10 or newer."); return; }
+        new Thread(() -> {
+            try {
+                String name = f.getName().toLowerCase(java.util.Locale.ROOT);
+                String mime = name.endsWith(".png") ? "image/png" : name.endsWith(".webp") ? "image/webp" : "image/jpeg";
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "illuminati-" + f.getName());
+                values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime);
+                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Illuminati");
+                android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IllegalStateException("no space in Pictures");
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(uri)) {
+                    java.nio.file.Files.copy(f.toPath(), o);
+                }
+                runOnUiThread(() -> toast("Saved to Pictures/Illuminati"));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Couldn't save the picture: " + e.getMessage()));
+            }
+        }).start();
     }
 
     private void savePicture(String svgText) {

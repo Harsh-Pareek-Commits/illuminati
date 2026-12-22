@@ -4,6 +4,8 @@ Newest first. One line of reason each. Add a line whenever a choice would surpri
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-22 | Picture makers are found by a probe in the safety tests (caps `makes_images`), never assumed from plan docs | Codex and Antigravity docs don't say whether their image tools work headless in our restricted mode; record capabilities from actual results |
+| 2026-12-22 | Picture runs use the same tested command; the app only collects image files and base64 images afterwards | No restriction is loosened to make pictures; only real PNG/JPEG/WebP bytes are kept |
 | 2026-12-22 | Connectors run in the app, not in the models: a model asks with a ```tool block, Python runs the MCP call | Keeps every model in its tested no-tools mode (frozen security rule); the app can check, cap and ask before acting |
 | 2026-12-22 | Only tools the server marks read-only run without asking; everything else pauses the chat for an Allow card showing the exact call | Sends, deletes and payments must be the user's yes; tool results may carry injected instructions |
 | 2026-12-22 | Pictures are SVG drawn by the models and rendered by AndroidSVG (no scripts, no network) | Every model can do it with no paid image API; photo and video generation stay off until a free route exists |

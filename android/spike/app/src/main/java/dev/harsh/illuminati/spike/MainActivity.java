@@ -245,7 +245,7 @@ public class MainActivity extends Activity {
             JSONObject t = caps.optJSONObject(m.id);
             boolean passed = Council.tested(m, t);
             boolean changed = t != null && t.optBoolean("enabled") && !passed;
-            String status = passed ? "Passed the safety tests" : changed || (t != null && t.has("note")) ? "Changed: run the safety tests again"
+            String status = passed ? ("Passed the safety tests" + (t != null && t.optBoolean("makes_images") ? "  \u00B7  makes pictures" : "")) : changed || (t != null && t.has("note")) ? "Changed: run the safety tests again"
                     : t != null ? "Didn't pass the safety tests yet" : "Needs sign-in and safety tests";
             if (m.user) status += built.contains(m.id) ? "  \u00B7  edited by you" : "  \u00B7  added by you";
             if (m.raw != null && m.raw.optBoolean("shares_prompts"))
