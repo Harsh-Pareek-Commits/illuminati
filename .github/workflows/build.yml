@@ -3,9 +3,9 @@ name: build
 on:
   push:
     branches: [main]
-    paths: ["android/**", "backend/illuminati/presets/**", "backend/illuminati/engine.py", "backend/illuminati/budget.py", "backend/illuminati/states.py", "backend/illuminati/repo.py", "backend/illuminati/usage.py", "backend/illuminati/freeapi.py", "VERSION", ".github/workflows/build.yml"]
+    paths: ["android/**", "backend/illuminati/presets/**", "backend/illuminati/engine.py", "backend/illuminati/budget.py", "backend/illuminati/states.py", "backend/illuminati/repo.py", "backend/illuminati/usage.py", "backend/illuminati/freeapi.py", "backend/illuminati/connectors.py", "VERSION", ".github/workflows/build.yml"]
   pull_request:
-    paths: ["android/**", "backend/illuminati/presets/**", "backend/illuminati/engine.py", "backend/illuminati/budget.py", "backend/illuminati/states.py", "backend/illuminati/repo.py", "backend/illuminati/usage.py", "backend/illuminati/freeapi.py", "VERSION", ".github/workflows/build.yml"]
+    paths: ["android/**", "backend/illuminati/presets/**", "backend/illuminati/engine.py", "backend/illuminati/budget.py", "backend/illuminati/states.py", "backend/illuminati/repo.py", "backend/illuminati/usage.py", "backend/illuminati/freeapi.py", "backend/illuminati/connectors.py", "VERSION", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:

@@ -172,7 +172,7 @@ final class Runtime {
         File pkg = new File(rootfs, "opt/illuminati/illuminati");
         pkg.mkdirs();
         new java.io.FileOutputStream(new File(pkg, "__init__.py")).close();
-        for (String f : new String[]{"engine.py", "budget.py", "states.py", "repo.py", "usage.py", "freeapi.py"})
+        for (String f : new String[]{"engine.py", "budget.py", "states.py", "repo.py", "usage.py", "freeapi.py", "connectors.py"})
             copyAsset("council/illuminati/" + f, "opt/illuminati/illuminati/" + f);
         new File(rootfs, "opt/illuminati/with-keyring").setExecutable(true, false);
         writeRegistry();

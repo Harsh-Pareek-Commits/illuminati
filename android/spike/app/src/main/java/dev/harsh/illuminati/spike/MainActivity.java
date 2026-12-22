@@ -157,6 +157,7 @@ public class MainActivity extends Activity {
         page.addView(sectionLabel("MODELS"));
         page.addView(buildModelsCard());
         page.addView(buildRolesCard());
+        page.addView(buildConnectorsCard());
         page.addView(buildSignInCard());
         page.addView(buildSafetyCard());
         page.addView(sectionLabel("TOOLS"));
@@ -606,6 +607,142 @@ public class MainActivity extends Activity {
             recreate();
         }));
         dlg.show();
+    }
+
+    // ---------- connectors: MCP servers whose tools the app runs for the council ----------
+
+    private LinearLayout buildConnectorsCard() {
+        LinearLayout c = card();
+        c.addView(text("Connectors", 16, TEXT, true));
+        TextView note = text("Tools from MCP servers the council can use in chats. The app runs each tool for a "
+                + "model; tools that only read run by themselves, anything else waits for your OK in the chat, "
+                + "showing exactly what will run. Servers you sign in to through a browser aren't supported yet: "
+                + "use ones with a token you can paste, or none.", 13, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(4));
+        c.addView(note);
+        if (!runtime.isExtracted()) {
+            c.addView(text("Set up the runtime first.", 13, MUTED, false));
+            return c;
+        }
+        for (JSONObject k : Connectors.list(runtime)) {
+            String id = k.optString("id");
+            JSONArray tools = k.optJSONArray("tools");
+            int n = tools == null ? 0 : tools.length(), auto = 0, ask = 0;
+            for (int i = 0; i < n; i++) {
+                String m = Connectors.modeOf(tools.optJSONObject(i));
+                if (m.equals("auto")) auto++; else if (m.equals("ask")) ask++;
+            }
+            String host = android.net.Uri.parse(k.optString("url")).getHost();
+            String detail = (host == null ? "" : host + "  \u00B7  ") + (n == 0 ? "no tools yet: tap to refresh"
+                    : n + " tools: " + auto + " run by themselves, " + ask + " ask you, " + (n - auto - ask) + " off");
+            LinearLayout r = roleRow(k.optString("name"), detail, "Manage", v -> connectorActions(k));
+            android.widget.Switch sw = new android.widget.Switch(this);
+            sw.setChecked(k.optBoolean("enabled", true));
+            sw.setContentDescription("Use in chats");
+            sw.setOnCheckedChangeListener((b, on) -> {
+                try { Connectors.setEnabled(runtime, id, on); } catch (Exception e) { toast("Couldn't save: " + e.getMessage()); }
+            });
+            r.addView(sw);
+            c.addView(r);
+        }
+        c.addView(button("Add a connector", false, v -> addConnector()));
+        return c;
+    }
+
+    private void addConnector() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(8), dp(22), dp(8));
+        EditText name = formField(box, "Name", "e.g. My notes", "", false);
+        EditText url = formField(box, "Server address (MCP, https)", "https://example.com/mcp", "https://", false);
+        EditText tok = formField(box, "Token (optional; saved on this phone only, never shown again)", "", "", false);
+        tok.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                .setTitle("Add a connector").setView(sv)
+                .setPositiveButton("Add", null).setNegativeButton("Cancel", null).create();
+        dlg.setOnShowListener(x -> dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String id;
+            try {
+                id = Connectors.add(runtime, name.getText().toString(), url.getText().toString(), tok.getText().toString());
+            } catch (IllegalArgumentException bad) { toast(bad.getMessage()); return; }
+            catch (Exception bad) { toast("Couldn't save: " + bad.getMessage()); return; }
+            dlg.dismiss();
+            refreshConnector(id);
+        }));
+        dlg.show();
+    }
+
+    /** Asks the server for its tools (connectors.py list), keeping your choices. */
+    private void refreshConnector(String id) {
+        toast("Getting the connector's tools\u2026");
+        new Thread(() -> {
+            StringBuilder out = new StringBuilder();
+            try {
+                runtime.run("cd /opt/illuminati && python3 -m illuminati.connectors list '" + id.replaceAll("[^a-z0-9_-]", "") + "'",
+                        line -> out.append(line));
+                JSONObject r = new JSONObject(out.toString().trim());
+                toast(r.optBoolean("ok") ? "Found " + r.optInt("tools") + " tools" : "Couldn't reach it: " + r.optString("error"));
+            } catch (Exception e) {
+                toast("Couldn't reach it: " + e.getMessage());
+            }
+            ui.post(this::recreate);
+        }).start();
+    }
+
+    private void connectorActions(JSONObject k) {
+        String id = k.optString("id");
+        new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog).setTitle(k.optString("name"))
+                .setItems(new String[]{"Choose what each tool may do", "Refresh tools", "Remove"}, (d, i) -> {
+                    if (i == 0) toolModes(k);
+                    else if (i == 1) refreshConnector(id);
+                    else new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                                .setTitle("Remove " + k.optString("name") + "?")
+                                .setMessage("Its settings and saved token are deleted from this phone.")
+                                .setPositiveButton("Remove", (d2, w) -> {
+                                    try { Connectors.remove(runtime, id); } catch (Exception e) { toast("Couldn't remove: " + e.getMessage()); }
+                                    recreate();
+                                }).setNegativeButton("Cancel", null).show();
+                }).show();
+    }
+
+    private void toolModes(JSONObject k) {
+        JSONArray tools = k.optJSONArray("tools");
+        if (tools == null || tools.length() == 0) { toast("No tools yet. Tap Refresh tools."); return; }
+        String[] rows = new String[tools.length()];
+        String[] label = {"auto", "Runs by itself", "ask", "Asks you first", "off", "Off"};
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject t = tools.optJSONObject(i);
+            String m = Connectors.modeOf(t);
+            rows[i] = t.optString("name") + "  \u00B7  " + (m.equals("auto") ? label[1] : m.equals("ask") ? label[3] : label[5])
+                    + (t.optBoolean("read_only") ? "" : "  (can change things)");
+        }
+        new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog).setTitle("What each tool may do")
+                .setItems(rows, (d, i) -> {
+                    JSONObject t = tools.optJSONObject(i);
+                    String desc = t.optString("description");
+                    String[] opts = t.optBoolean("read_only") ? new String[]{label[1], label[3], label[5]}
+                            : new String[]{label[3], label[5], label[1] + " (it can change things)"};
+                    String[] modes = t.optBoolean("read_only") ? new String[]{"auto", "ask", "off"} : new String[]{"ask", "off", "auto"};
+                    new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog).setTitle(t.optString("name"))
+                            .setMessage(desc.length() > 300 ? desc.substring(0, 300) + "\u2026" : desc)
+                            .setItems(opts, (d2, j) -> {
+                                Runnable save = () -> {
+                                    try { Connectors.setMode(runtime, k.optString("id"), t.optString("name"), modes[j]); }
+                                    catch (Exception e) { toast("Couldn't save: " + e.getMessage()); }
+                                    recreate();
+                                };
+                                if (modes[j].equals("auto") && !t.optBoolean("read_only")) {
+                                    new android.app.AlertDialog.Builder(this, R.style.IlluminatiDialog)
+                                            .setTitle("Let " + t.optString("name") + " run without asking?")
+                                            .setMessage("The server doesn't say this tool only reads. A model could use it to send, "
+                                                    + "change or delete things without showing you first.")
+                                            .setPositiveButton("Let it run", (d3, w) -> save.run())
+                                            .setNegativeButton("Cancel", null).show();
+                                } else save.run();
+                            }).show();
+                }).show();
     }
 
     /** The add / edit form. Simple fields cover most CLIs; "Full entry (JSON)" takes any registry field. */

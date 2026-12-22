@@ -138,6 +138,12 @@ final class Council {
     /** attachments: files from the chat box (Attachments.add), kept on your message and sent to the engine. */
     void ask(String chatId, String text, String mode, List<String> direct, boolean allowChanges, String task,
              org.json.JSONArray attachments) {
+        ask(chatId, text, mode, direct, allowChanges, task, attachments, null);
+    }
+
+    /** approvedCalls: connector calls you allowed on an earlier card; they run first, exactly as shown. */
+    void ask(String chatId, String text, String mode, List<String> direct, boolean allowChanges, String task,
+             org.json.JSONArray attachments, org.json.JSONArray approvedCalls) {
         if (isRunning(chatId)) return;
         boolean hasFiles = attachments != null && attachments.length() > 0;
         Store st = Store.get(app);
@@ -151,6 +157,8 @@ final class Council {
         JSONObject req = new JSONObject();
         Store.set(req, "task", task != null ? task : text);
         if (hasFiles) Store.set(req, "attachments", attachments);
+        if (Connectors.anyEnabled(runtime)) Store.set(req, "use_connectors", true);
+        if (approvedCalls != null && approvedCalls.length() > 0) Store.set(req, "approved_calls", approvedCalls);
         Store.set(req, "instructions", proj == null ? "" : proj.optString("instructions"));
         Store.set(req, "context", context);
         Store.set(req, "mode", mode);
@@ -193,11 +201,17 @@ final class Council {
             Store.set(info, "code_read_only", !allowChanges);
             Store.set(info, "question", text);
             if (hasFiles) Store.set(info, "attachments", attachments);
+            if (direct != null) Store.set(info, "direct", new org.json.JSONArray(direct));
+            if (approvedCalls != null) Store.set(info, "approved_calls", approvedCalls);
+            if (task != null) Store.set(info, "task", task);
             runInfo.put(chatId, info);
         } else {
             JSONObject info = new JSONObject();
             Store.set(info, "question", text);
             if (hasFiles) Store.set(info, "attachments", attachments);
+            if (direct != null) Store.set(info, "direct", new org.json.JSONArray(direct));
+            if (approvedCalls != null) Store.set(info, "approved_calls", approvedCalls);
+            if (task != null) Store.set(info, "task", task);
             runInfo.put(chatId, info);
         }
         status.put(chatId, "Starting the council…");
@@ -330,12 +344,16 @@ final class Council {
                 Store.set(f, "summary", ev.optString("summary"));
                 Store.set(f, "resolved", ev.optBoolean("resolved"));
                 if (!ev.optString("gist").isEmpty()) Store.set(f, "gist", ev.optString("gist"));  // chat memory
+                if (ev.optJSONObject("approval") != null) Store.set(f, "approval", ev.optJSONObject("approval"));
                 if (ev.optJSONObject("repo") != null) Store.set(f, "repo", ev.optJSONObject("repo"));
                 JSONObject info = runInfo.remove(chatId);
                 if (info != null) {
                     if (info.has("code_read_only")) Store.set(f, "code_read_only", info.optBoolean("code_read_only"));
                     Store.set(f, "question", info.optString("question"));
                     if (info.optJSONArray("attachments") != null) Store.set(f, "attachments", info.optJSONArray("attachments"));
+                    for (String k : new String[]{"direct", "approved_calls"})
+                        if (info.optJSONArray(k) != null) Store.set(f, k, info.optJSONArray(k));
+                    if (!info.optString("task").isEmpty()) Store.set(f, "task", info.optString("task"));
                 }
                 st.addMessage(chatId, f);
                 notifyChange(chatId);

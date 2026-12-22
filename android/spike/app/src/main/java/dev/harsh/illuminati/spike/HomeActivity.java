@@ -1415,6 +1415,64 @@ public class HomeActivity extends Activity implements Council.Listener {
         return wrap;
     }
 
+    /**
+     * The exact connector call a model wants to make, with Allow and Don't. Allow runs exactly what is shown
+     * (the engine runs approved calls first and only for tools that aren't off); Don't tells the model to go on
+     * without it. Only the latest card has buttons.
+     */
+    private View approvalCard(JSONObject f, JSONObject a, boolean latest) {
+        LinearLayout box = column();
+        box.setPadding(dp(14), dp(12), dp(14), dp(12));
+        box.setBackground(Theme.rounded(this, SURFACE2, ORANGE_DIM, 14));
+        String who = nice(a.optString("agent"));
+        box.addView(sans(who + " wants to use " + a.optString("connector_name") + ": " + a.optString("tool"), 14.5f, TEXT, Theme.sansMedium()));
+        String args;
+        try { args = a.optJSONObject("arguments") == null ? "{}" : a.optJSONObject("arguments").toString(2); }
+        catch (Exception e) { args = String.valueOf(a.opt("arguments")); }
+        if (args.length() > 1500) args = args.substring(0, 1500) + "\n\u2026";
+        TextView t = sans(args, 12, SOFT, Theme.sans());
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setTextIsSelectable(true);
+        t.setPadding(dp(10), dp(8), dp(10), dp(8));
+        t.setBackground(Theme.rounded(this, BG, HAIR, 10));
+        box.addView(gap(t, 8, 0));
+        if (latest && !council.isRunning(chatId)) {
+            box.addView(gap(sans("It runs only if you allow it, exactly as shown.", 12, MUTED, Theme.sans()), 8, 0));
+            LinearLayout btns = row();
+            String q = f.optString("task", f.optString("question"));
+            org.json.JSONArray before = f.optJSONArray("approved_calls");
+            List<String> direct = new ArrayList<>();
+            org.json.JSONArray d = f.optJSONArray("direct");
+            for (int i = 0; d != null && i < d.length(); i++) direct.add(d.optString(i));
+            View allow = pill("Allow once", true, v -> {
+                org.json.JSONArray calls = new org.json.JSONArray();
+                for (int i = 0; before != null && i < before.length(); i++) calls.put(before.opt(i));
+                JSONObject c = new JSONObject();
+                Store.set(c, "connector", a.optString("connector"));
+                Store.set(c, "tool", a.optString("tool"));
+                Store.set(c, "arguments", a.optJSONObject("arguments") == null ? new JSONObject() : a.optJSONObject("arguments"));
+                calls.put(c);
+                council.ask(chatId, "Allowed " + a.optString("connector_name") + ": " + a.optString("tool"),
+                        store.setting("mode", "standard"), direct.isEmpty() ? null : direct, false, q,
+                        f.optJSONArray("attachments"), calls);
+                renderMessages(true);
+            });
+            View deny = pill("Don't", false, v -> {
+                council.ask(chatId, "Not allowed: " + a.optString("connector_name") + ": " + a.optString("tool"),
+                        store.setting("mode", "standard"), direct.isEmpty() ? null : direct, false,
+                        q + "\n\n(The user didn't allow " + a.optString("tool") + ". Answer without it, and don't ask for it again.)",
+                        f.optJSONArray("attachments"), before);
+                renderMessages(true);
+            });
+            btns.addView(allow);
+            View sp = new View(this);
+            btns.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
+            btns.addView(deny);
+            box.addView(gap(btns, 10, 0));
+        }
+        return box;
+    }
+
     private View answerBlock(JSONObject f, List<JSONObject> debate, String key, boolean open) {
         String state = f.optString("state");
         String answer = f.optString("final");
@@ -1436,6 +1494,15 @@ public class HomeActivity extends Activity implements Council.Listener {
         b.addView(head);
 
         String summary = f.optString("summary");
+        JSONObject approval = f.optJSONObject("approval");
+        if (approval != null) {  // a model asked for a connector tool that waits for your OK
+            List<JSONObject> all = store.messages(chatId);
+            JSONObject lastMsg = all.isEmpty() ? null : all.get(all.size() - 1);
+            boolean latest = lastMsg != null && lastMsg.optJSONObject("approval") != null
+                    && lastMsg.optJSONObject("approval").toString().equals(approval.toString());
+            b.addView(gap(approvalCard(f, approval, latest), 10, 0));
+            summary = "";
+        }
         if (!summary.isEmpty() && (answer.isEmpty() || !good)) {
             TextView s = sans(summary, 13.5f, answer.isEmpty() ? RED : MUTED, Theme.sans());
             s.setLineSpacing(0, 1.2f);
@@ -1499,6 +1566,7 @@ public class HomeActivity extends Activity implements Council.Listener {
             case "PAUSED_AUTH": text = "Needs sign-in"; fg = RED; bg = RED_DIM; break;
             case "PAUSED_QUOTA": text = "Plan limit hit"; fg = RED; bg = RED_DIM; break;
             case "CANCELLED": text = "Stopped"; fg = MUTED; bg = SURFACE2; break;
+            case "NEEDS_DECISION": text = "Waiting for your OK"; fg = ORANGE; bg = ORANGE_DIM; break;
             default: text = "Failed"; fg = RED; bg = RED_DIM;
         }
         TextView c = sans(text, 12, fg, Theme.sansMedium());
@@ -1980,6 +2048,8 @@ public class HomeActivity extends Activity implements Council.Listener {
             View v;
             if (seg.kind == Rich.CARDS) {
                 v = cardStrip(seg.cards);
+            } else if (seg.kind == Rich.PICTURE) {
+                v = pictureView(seg.text);
             } else {
                 TextView t = sans("", size, color, Theme.serif());
                 t.setLineSpacing(dp(2), 1.12f);
@@ -1991,6 +2061,70 @@ public class HomeActivity extends Activity implements Council.Listener {
             n++;
         }
         return box;
+    }
+
+    /**
+     * A picture a model drew (SVG). AndroidSVG draws it natively: no scripts run and nothing is fetched.
+     * Tap to save it to the phone's Pictures as a PNG.
+     */
+    private View pictureView(String svgText) {
+        LinearLayout box = column();
+        try {
+            com.caverock.androidsvg.SVG svg = com.caverock.androidsvg.SVG.getFromString(svgText);
+            float vw = svg.getDocumentViewBox() != null ? svg.getDocumentViewBox().width() : svg.getDocumentWidth();
+            float vh = svg.getDocumentViewBox() != null ? svg.getDocumentViewBox().height() : svg.getDocumentHeight();
+            if (vw <= 0 || vh <= 0) { vw = 1; vh = 1; }
+            int w = getResources().getDisplayMetrics().widthPixels - dp(40);
+            int h = Math.min(Math.round(w * vh / vw), dp(520));
+            svg.setDocumentWidth("100%");
+            svg.setDocumentHeight("100%");
+            android.graphics.Picture pic = svg.renderToPicture(w, h);
+            ImageView iv = new ImageView(this);
+            iv.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            iv.setImageDrawable(new android.graphics.drawable.PictureDrawable(pic));
+            iv.setBackground(Theme.rounded(this, SURFACE, LINE, 14));
+            iv.setPadding(dp(8), dp(8), dp(8), dp(8));
+            iv.setContentDescription("Picture drawn by the council");
+            box.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h + dp(16)));
+            TextView save = sans("Save picture", 12.5f, GOLD, Theme.sansMedium());
+            save.setPadding(0, dp(8), 0, 0);
+            save.setOnClickListener(v -> savePicture(svgText));
+            box.addView(save);
+        } catch (Exception bad) {
+            TextView t = sans("A picture was drawn here, but it couldn't be shown.", 13, MUTED, Theme.sans());
+            box.addView(t);
+        }
+        return box;
+    }
+
+    private void savePicture(String svgText) {
+        if (android.os.Build.VERSION.SDK_INT < 29) { toast("Saving pictures needs Android 10 or newer."); return; }
+        new Thread(() -> {
+            try {
+                com.caverock.androidsvg.SVG svg = com.caverock.androidsvg.SVG.getFromString(svgText);
+                float vw = svg.getDocumentViewBox() != null ? svg.getDocumentViewBox().width() : 1024;
+                float vh = svg.getDocumentViewBox() != null ? svg.getDocumentViewBox().height() : 1024;
+                int w = 1600, h = Math.max(1, Math.min(4000, Math.round(1600 * vh / Math.max(1f, vw))));
+                svg.setDocumentWidth(w);
+                svg.setDocumentHeight(h);
+                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+                cv.drawColor(android.graphics.Color.WHITE);
+                svg.renderToCanvas(cv);
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "illuminati-" + System.currentTimeMillis() + ".png");
+                values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Illuminati");
+                android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IllegalStateException("no space in Pictures");
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(uri)) {
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+                }
+                runOnUiThread(() -> toast("Saved to Pictures/Illuminati"));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Couldn't save the picture: " + e.getMessage()));
+            }
+        }).start();
     }
 
     /** Cards side by side, swiped left and right; each settles at a card's edge. */

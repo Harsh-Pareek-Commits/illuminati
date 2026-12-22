@@ -67,10 +67,11 @@ dependencies {
     implementation 'io.noties.markwon:core:4.6.2'
     implementation 'io.noties.markwon:ext-tables:4.6.2'
     implementation 'io.noties.markwon:ext-strikethrough:4.6.2'
+    implementation 'com.caverock:androidsvg-aar:1.4'  // pictures the council draws (SVG, no scripts, no network)
 }
 
 tasks.register('copyCouncil', Copy) {
-    from('../../../backend/illuminati') { include 'engine.py', 'budget.py', 'states.py', 'repo.py', 'usage.py', 'freeapi.py' }
+    from('../../../backend/illuminati') { include 'engine.py', 'budget.py', 'states.py', 'repo.py', 'usage.py', 'freeapi.py', 'connectors.py' }
     into("$buildDir/generated/councilAssets/council/illuminati")
 }
 preBuild.dependsOn 'copyCouncil'
