@@ -3,6 +3,14 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.22.1 — 2026-12-25
+
+- **"Create the UI images" in a code project chat goes straight to pictures.** Before, the lead model first posted
+  a planning message about reading the code for a screenshot tool, which looked like the request had gone wrong.
+  Now the chat says it's making pictures of the screens, the model reads only the screen files (it's told the app
+  makes the pictures itself), and the screens are built from the app's own HTML and styles so they match it.
+- A model that answers with whole-page HTML blocks instead of screen blocks still gets its pictures shown.
+
 ## 0.22.0 — 2026-12-25
 
 - **Pictures of screens look like real screenshots.** Asking for images of a UI, screen, layout, page, form, diagram

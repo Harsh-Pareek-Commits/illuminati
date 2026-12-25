@@ -255,6 +255,15 @@ def parse_screens(text):
     return out
 
 
+HTML_BLOCK = re.compile(r"```html[ \t]*\n(?=(?:(?!```)[\s\S])*?<(?:html|body|!doctype)\b)", re.I)
+
+
+def as_screens(text):
+    """A model asked for screens that wrote ```html blocks of whole pages instead: those are its screens."""
+    text = str(text or "")
+    return text if SCREEN_BLOCK.search(text) else HTML_BLOCK.sub("```screen\n", text)
+
+
 def without_screens(text):
     """Screens as a short pointer: their HTML costs many tokens and other models only need to know they exist."""
     return SCREEN_BLOCK.sub("(a screen mockup, shown to the user as a picture)\n", str(text or ""))
@@ -264,7 +273,9 @@ def p_screens(req):
     parts = ["The user wants to see pictures of screens, a layout, a diagram or a chart. Make them as real, "
              "finished screenshots, exactly the way a designer would hand them over. " + SCREEN_HOW,
              "Reply with one short lead line, then the screen blocks, then at most two short lines if something "
-             "needs saying. Don't say you can't make pictures: the app renders your HTML into the pictures."]
+             "needs saying. Don't say you can't make pictures and don't propose a screenshot tool: the app renders "
+             "your HTML into the pictures. When the project's own screens are HTML and CSS, reuse their real "
+             "markup, styles and colours so the pictures match the app exactly."]
     if req.get("instructions"):
         parts.append("Project instructions:\n" + req["instructions"])
     mem = memory_text(req)
@@ -1075,6 +1086,7 @@ def run(req):
         for m in who:
             try:
                 text, secs = call(m, p_screens(req), "building the screens")
+                text = as_screens(text)
             except CallError as e:
                 if e.kind in ("auth", "quota") and m == who[-1]:
                     return fail_from(e, None, m, name)
@@ -1116,6 +1128,8 @@ def run(req):
             return needs_ok(n)
     if req.get("repo") and req.get("allow_changes"):
         return run_repo(req, arch, critics, limits, budget, call, name)
+    if req.get("repo") and kind == "screen":
+        emit(event="note", text=f"Making pictures of the screens. {name(arch)} reads the app's screen files first.")
     if req.get("repo"):
         # Read-only (the default): the architect picks the files to read, then the normal debate runs over
         # the code in words. Nothing is edited, no branch is made, nothing is pushed.
@@ -1370,6 +1384,10 @@ def p_scout(req, docs, tree):
         parts.append("Recent conversation in this chat (the user's message may refer back to it; if it does, "
                      "answer what they meant):\n" + history_text(req))
     parts.append("Request:\n" + req["task"])
+    if req.get("screens_wanted"):
+        parts.append("The user wants pictures of this app's screens. The app turns the HTML you write next into the "
+                     "pictures itself, so no screenshot tool, browser or pipeline is needed. Pick the files that show "
+                     "how the screens look: layouts, HTML, CSS, theme and the screens' code.")
     parts.append('Reply with ONLY one JSON object: {"message": "one or two sentences to the council, in first '
                  'person, about what you will look at and why", "files": ["up to 15 paths from the list"]}')
     return "\n\n".join(parts)
@@ -1433,8 +1451,12 @@ def read_only_context(req, arch, call, name):
         wanted, said = [], ""
     limit = min([room(REG[m]) for m in REG if m in ENABLED] + [READ_FILES_MAX])  # critics read it too
     bundle, used = R.file_bundle(repo, wanted, limit)
-    emit(event="message", agent=arch, name=name(arch), role="architect", kind="scout", version=0,
-         text=said or f"I'll read {len(used)} files.", files=used, seconds=round(secs, 1))
+    if req.get("screens_wanted"):  # pictures: no planning talk in the chat, just what was read
+        emit(event="note", text=f"{name(arch)} read {len(used)} screen file{'' if len(used) == 1 else 's'} and is "
+             "building the pictures.")
+    else:
+        emit(event="message", agent=arch, name=name(arch), role="architect", kind="scout", version=0,
+             text=said or f"I'll read {len(used)} files.", files=used, seconds=round(secs, 1))
     # The file list was only for picking files, so it isn't sent again. See code_for() for who gets what.
     return {"summary": R.git_summary(repo), "docs": docs, "files": bundle}
 
