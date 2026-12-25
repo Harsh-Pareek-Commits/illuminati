@@ -99,6 +99,13 @@ def makers(enabled):
     return [m for m in enabled if (CAPS_DATA.get(m) or {}).get("makes_images") is True]
 
 
+def likely_makers(enabled):
+    """Models not picture-tested yet whose registry entry says their app has an image tool (image_tool: true).
+    They're tried for a picture (run exactly as safety-tested); a picture test that failed rules a model out."""
+    return [m for m in enabled if (CAPS_DATA.get(m) or {}).get("makes_images") is None
+            and (REG.get(m) or {}).get("image_tool") is True]
+
+
 IMAGE_BLOCK = re.compile(r"```image\s*\n(.*?)```", re.S)
 
 
@@ -132,12 +139,46 @@ MENTIONS_PICTURE = re.compile(r"\b(photos?|pictures?|images?|pics?|screenshots?|
 QUESTION_ABOUT = re.compile(r"^\s*(why|how|what|when|where|which|who|is|are|does|do)\b", re.I)
 
 
-def wants_picture(req):
-    """The user's own message asks for pictures to be made (not a question about pictures, not a code task)."""
+# Screens, UIs, layouts, diagrams and charts: the architect builds them as a real page the app renders.
+SCREENISH = re.compile(
+    r"\b(ui|ux|screens?|screenshots?|mock-?ups?|wire-?frames?|layouts?|interfaces?|dashboards?|redesigns?|"
+    r"app designs?|websites?|web ?pages?|landing pages?|home ?pages?|pages|forms?|diagrams?|flow-?charts?|charts?|"
+    r"graphs?|infographics?|slides?)\b", re.I)
+# "make the image loader faster" is code work, not a picture.
+TECH_PICTURE = re.compile(
+    r"\b(images?|pictures?|photos?)[ -](loader|loading|load|upload\w*|cache|caching|picker|component|view|viewer|"
+    r"compression|size|sizes|quality|url|urls|field|handling|support|format|formats|processing|pipeline|bug|crash)\b",
+    re.I)
+
+
+def recent_text(req):
+    """The earlier result and the last two messages, for what a short "make the images" refers to."""
+    rows = [str(h.get("text", ""))[:3000] for h in (req.get("history") or [])[-2:]]
+    return str(req.get("context") or "")[-3000:] + "\n" + "\n".join(rows)
+
+
+def picture_kind(req):
+    """What the user's own message asks to be made: "screen" (a UI, layout, diagram or chart, built as a page the
+    app renders into a picture), "photo" (a real picture from a model's own image tool) or None (no picture:
+    a question about pictures, code work, anything else)."""
     text = str(req.get("question") or req.get("task") or "")[:600]
-    if req.get("repo") or req.get("allow_changes") or QUESTION_ABOUT.search(text):
-        return False
-    return bool(WANTS_PICTURE.search(text))
+    if req.get("allow_changes") or QUESTION_ABOUT.search(text) or TECH_PICTURE.search(text):
+        return None
+    if not WANTS_PICTURE.search(text):
+        return None
+    if SCREENISH.search(text):
+        return "screen"
+    short = len(text.split()) <= 10  # "generate the images", "show me pictures of it"
+    if short and len(SCREENISH.findall(recent_text(req))) >= 2:
+        return "screen"
+    if req.get("repo"):  # in a code project a picture is about its screens; anything else is code work
+        return "screen" if short else None
+    return "photo"
+
+
+def wants_picture(req):
+    """The user's own message asks for pictures to be made (not a question about pictures, not code work)."""
+    return picture_kind(req) is not None
 
 
 def picture_status(enabled, name):
@@ -147,11 +188,11 @@ def picture_status(enabled, name):
         who = ("None of your models has" if len(untested) == len(enabled)
                else ", ".join(name(m) for m in untested) + (" hasn't" if len(untested) == 1 else " haven't"))
         return (who + " run the picture test yet, so no one can make pictures here. Open Settings and run the safety "
-                "tests once: the models whose plan can make pictures (Codex, Antigravity) will then make them. Until "
-                "then the council can only sketch drawings.")
+                "tests once: the models whose plan can make pictures (Codex, Antigravity) will then make them. "
+                "Screens, layouts and charts don't need this: ask for them and the council builds them.")
     return ("No model could make a picture in its picture test (" + ", ".join(name(m) for m in enabled)
-            + " tried), so the council can only sketch drawings. Check each app's plan and sign-in, then run the "
-            "safety tests again in Settings.")
+            + " tried), so no real picture can be made here right now. Check each app's plan and sign-in, then run "
+            "the safety tests again in Settings. Screens, layouts and charts still work: the council builds them.")
 
 
 def p_pictures(req, makers_names, refs):
@@ -181,10 +222,63 @@ def fallback_picture_prompt(req):
 
 
 def picture_how(names):
-    return ("If the user asks you to make an image or photo (something an SVG drawing can't do well), reply with "
+    return ("If the user asks you to make an image, photo, illustration, artwork or logo (not a screen or chart), "
+            "reply with "
             "ONLY a fenced block marked image and nothing else, like:\n```image\n{\"prompt\": \"a detailed "
             "description of the picture\"}\n```\n" + ", ".join(names) + " will make it with their own image tools. "
             "Video can't be made here.")
+
+
+SCREEN_BLOCK = re.compile(r"```screen[^\n]*\n(.*?)\n[ \t]*```[ \t]*(?=\n|$)", re.S)  # same as Rich.java
+SCREEN_MAX = 120_000   # characters per screen
+SCREENS_MAX = 4
+SCREEN_CONTEXT_MAX = 40_000  # the earlier result, screens included, when the user asks to change them
+
+SCREEN_HOW = ("To show a screen, app UI, web page, layout, form, diagram or chart, build it as a real, finished "
+              "screenshot: a fenced block marked screen holding one complete HTML document with inline CSS. "
+              "Design it at 390 px wide (a phone; for a desktop page say so with <meta name=\"viewport\" "
+              "content=\"width=1280\">), polished like a shipped product, with real-looking content, not a sketch, "
+              "wireframe or placeholder boxes. No scripts, no links and nothing loaded from outside: system fonts, "
+              "icons and pictures as inline SVG or CSS. One block per screen, at most 4. The app turns each block "
+              "into a picture the user can save. Never draw pictures as SVG art.")
+
+
+def parse_screens(text):
+    """The HTML of every ```screen block (at most SCREENS_MAX), in order."""
+    out = []
+    for m in SCREEN_BLOCK.finditer(str(text or "")):
+        html = m.group(1).strip()
+        if "<" in html and len(html) <= SCREEN_MAX:
+            out.append(html)
+        if len(out) >= SCREENS_MAX:
+            break
+    return out
+
+
+def without_screens(text):
+    """Screens as a short pointer: their HTML costs many tokens and other models only need to know they exist."""
+    return SCREEN_BLOCK.sub("(a screen mockup, shown to the user as a picture)\n", str(text or ""))
+
+
+def p_screens(req):
+    parts = ["The user wants to see pictures of screens, a layout, a diagram or a chart. Make them as real, "
+             "finished screenshots, exactly the way a designer would hand them over. " + SCREEN_HOW,
+             "Reply with one short lead line, then the screen blocks, then at most two short lines if something "
+             "needs saying. Don't say you can't make pictures: the app renders your HTML into the pictures."]
+    if req.get("instructions"):
+        parts.append("Project instructions:\n" + req["instructions"])
+    mem = memory_text(req)
+    if mem:
+        parts.append(mem)
+    if req.get("context"):
+        parts.append("Earlier result in this chat:\n" + str(req["context"])[-SCREEN_CONTEXT_MAX:])
+    if req.get("code"):
+        parts.append(READ_ONLY + code_for(req, "full"))
+    if req.get("history"):
+        parts.append("Recent conversation in this chat (use it to know what to show):\n"
+                     + history_text(req, with_context=True))
+    parts.append("Request:\n" + str(req["task"]))
+    return "\n\n".join(parts)
 
 
 MAKE_PROMPT = ("Generate this image with your image generation tool. Make the actual image; don't describe it in "
@@ -494,16 +588,15 @@ def history_text(req, items=6, each=1000, with_context=False):
 BRIEF = ("Be concise: lead with the answer, don't restate the request or quote code back, no filler or "
          "closing summary. Use only the length the request needs.")
 
-# The app shows options as swipeable cards; tables don't fit a phone screen.
-CHOICES = ('When the answer offers options, suggestions or a list of things to choose from, don\'t use a table. '
-           'Write a one-line lead, then a fenced block marked choices holding one JSON list, like:\n'
+# How replies are laid out in the app: plain readable Markdown; cards only for a real pick between options.
+CHOICES = ('Format for reading on a phone, like a well-written chat reply: short paragraphs, a heading only when '
+           'the answer has several parts, bullet or numbered lists for lists and steps, and a compact Markdown table '
+           '(at most 4 columns, short cells) when comparing a few things on the same points. '
+           'Only when you ask the user to pick one of 2 to 4 options, and each option needs a few facts, you may put '
+           'the options in a fenced block marked choices holding one JSON list, which the app shows as cards:\n'
            '```choices\n[{"title": "short name", "subtitle": "one line", "points": ["up to 4 short facts"], '
            '"pick": true}]\n```\n'
-           'Set "pick": true on your recommendation only (at most one). Add "image": an https image URL only if '
-           'you are certain it exists. Put any reasoning in normal text around the block. No table anywhere.\n'
-           'When the user asks for a picture, diagram, chart, logo, icon or illustration, draw it: a fenced block marked '
-           'svg holding one <svg> with a viewBox, under 30 KB, no scripts, no links, no external images or fonts. '
-           'The app shows it as a picture they can save.')
+           'Set "pick": true on your recommendation only. Most answers need no choices block.\n' + SCREEN_HOW)
 
 MEMORY_MAX = 3000          # characters of the chat's index of earlier turns
 PROJECT_MEMORY_MAX = 1500  # characters about the project's other chats
@@ -644,6 +737,7 @@ def p_review(req, draft, version, open_issues, arch_name, me, others_said, stage
     if req.get("history") and stage == "first":
         parts.append("Recent conversation (for what the user means):\n" + history_text(req, items=4, each=600))
     parts.append("Request:\n" + req["task"])
+    draft, seen = without_screens(draft), (without_screens(seen) if seen else seen)  # screens' HTML: tokens
     diff = answer_diff(seen, draft) if stage != "first" else None
     if diff:
         parts.append(f"The answer changed from the version you reviewed to version {version}. Only the changed "
@@ -756,6 +850,18 @@ def with_attachments(req):
     return req, pics, names
 
 
+def trim_screens(req, keep_context=False):
+    """Earlier screens' HTML stays out of every prompt (tokens): a pointer stands in for it. keep_context: the
+    earlier result keeps its screens, so "make the orders screen darker" can change them."""
+    out = dict(req)
+    if req.get("context") and not keep_context:
+        out["context"] = without_screens(req["context"])
+    if req.get("history"):
+        out["history"] = [dict(h, text=without_screens(h.get("text", ""))) if isinstance(h, dict) else h
+                          for h in req["history"]]
+    return out
+
+
 def picture_note(names, sees):
     """Told to a model that can't take pictures, so it doesn't pretend to have seen them."""
     if sees:
@@ -832,6 +938,7 @@ def keep_code_private(req, reg, enabled):
 
 def run(req):
     req = with_rules(req)
+    req = trim_screens(req, keep_context=picture_kind(req) == "screen")  # a screen follow-up edits the last ones
     req, pics, pic_names = with_attachments(req)
     reg, enabled = load_models()
     enabled, kept_out = keep_code_private(req, reg, enabled)
@@ -914,9 +1021,13 @@ def run(req):
                             "result": out})
         return text, secs
 
+    kind = picture_kind(req)
     mk = [] if req.get("allow_changes") else makers(enabled)
+    maybe = [] if req.get("allow_changes") or mk else likely_makers(enabled)
     if mk:
         req = dict(req, picture_makers=[name(m) for m in mk])
+    if kind == "screen":
+        req = dict(req, screens_wanted=True)
 
     def run_pictures(prompts, who):
         """Pictures from the models whose own plan makes them. One prompt: every such model makes it. Several
@@ -944,14 +1055,36 @@ def run(req):
             emit(event="message", agent=m, name=name(m), role="member", kind="picture", version=0,
                  text=f"Here's my picture for: {prompt[:300]}", images=paths, seconds=round(secs, 1))
         if not made:
-            return finish(RunState.FAILED, None, "No picture came back. " + ", ".join(sorted({name(m) for _, m in jobs}))
-                          + " tried; their plan or app may not allow pictures from here right now.")
+            tried = ", ".join(sorted({name(m) for _, m in jobs}))
+            return finish(RunState.FAILED, None, "No real picture came back: " + tried + " tried, and "
+                          + ("its" if len({m for _, m in jobs}) == 1 else "their")
+                          + " app didn't make one from here. Check that app's plan and sign-in, then run the safety "
+                          "tests in Settings so the picture test can tell which models make pictures. Screens, "
+                          "layouts and charts still work: ask for them and the council builds them.")
         who_made = ", ".join(dict.fromkeys(name(m) for m in made))
         return finish(RunState.ANSWERED, f"Pictures by {who_made}: " + " | ".join(dict.fromkeys(p[:200] for p, _ in jobs)), "")
 
-    asked_for_picture = wants_picture(req)
-    if asked_for_picture and not mk and req.get("direct") is None:
-        emit(event="note", text=picture_status(enabled, name))
+    asked_for_picture = kind == "photo"
+    if asked_for_picture and not mk and maybe:
+        mk = maybe  # not picture-tested yet, but their apps have an image tool: they try, run as safety-tested
+        emit(event="note", text=", ".join(name(m) for m in mk) + (" hasn't" if len(mk) == 1 else " haven't")
+             + " run the picture test yet, so " + ("it tries" if len(mk) == 1 else "they try") + " to make it.")
+
+    def screens(who):
+        """Screens, layouts and charts: one model builds them as HTML the app renders into pictures. No debate."""
+        for m in who:
+            try:
+                text, secs = call(m, p_screens(req), "building the screens")
+            except CallError as e:
+                if e.kind in ("auth", "quota") and m == who[-1]:
+                    return fail_from(e, None, m, name)
+                emit(event="note", text=f"{name(m)} couldn't build the screens ({e.kind}).")
+                continue
+            if parse_screens(text):  # shown once, in the answer (a WebView per screen is heavy on the phone)
+                return finish(RunState.ANSWERED, text, f"Built by {name(m)} in {round(secs)} s.")
+            emit(event="note", text=f"{name(m)} didn't return a screen.")
+        return finish(RunState.FAILED, None, "No screen came back from " + ", ".join(name(m) for m in who)
+                      + ". Try asking again, or @mention one model.")
 
     def needs_ok(n):
         c = n.call
@@ -961,14 +1094,21 @@ def run(req):
                                 "tool": c["tool"], "arguments": c["arguments"], "agent": n.mid})
 
     if req.get("direct") is not None:
-        maker_ids = [m for m in (req.get("direct") or []) if m in mk]
+        direct_ids = [m for m in (req.get("direct") or []) if m in enabled]
+        maker_ids = [m for m in direct_ids if m in mk or (asked_for_picture and m in likely_makers(enabled))]
         if asked_for_picture and maker_ids:  # @mentioned a model that makes pictures: it makes one, no talk first
             try:
                 return run_pictures(fallback_picture_prompt(req), maker_ids)
             except BudgetExceeded as e:
                 return fail_from(e, None, maker_ids[0], name)
-        if asked_for_picture and not mk:
-            emit(event="note", text=picture_status(enabled, name))
+        if asked_for_picture:
+            emit(event="note", text=", ".join(name(m) for m in direct_ids) + " can't make real pictures here. "
+                 + (", ".join(name(m) for m in mk) + " can: @mention it." if mk else picture_status(enabled, name)))
+        if kind == "screen" and direct_ids:
+            try:
+                return screens(direct_ids)
+            except BudgetExceeded as e:
+                return fail_from(e, None, direct_ids[0], name)
         try:
             return run_direct(req, reg, enabled, call, name, tool_loop,
                               lambda mid, p: run_pictures(p, [mid]) if mid in mk else None)
@@ -984,6 +1124,14 @@ def run(req):
         except (CallError, BudgetExceeded) as e:
             return fail_from(e, None, arch, name)
 
+    if kind == "screen":
+        try:
+            return screens([arch] + critics)
+        except BudgetExceeded as e:
+            return fail_from(e, None, arch, name)
+    if asked_for_picture and not mk:
+        # No model can make a real picture: say so plainly, never pass off a drawing as one.
+        return finish(RunState.FAILED, None, picture_status(enabled, name))
     if asked_for_picture and mk:
         # The user asked for pictures and some models can make them: the architect only writes what each picture
         # shows (even one that can't make pictures itself), then the makers make them. No debate over a picture.
@@ -1119,6 +1267,8 @@ def p_direct(req, me, others, history, said_now, code=None, files=None):
         parts.append(mem)
     if req.get("picture_makers") and me in req["picture_makers"]:
         parts.append(picture_how([me]))
+    if req.get("screens_wanted"):
+        parts.append("The user wants to see the screens: answer with screen blocks.")
     if code:
         parts.append("This chat belongs to a software project whose git repo is on the user's phone. You can't "
                      "run commands, but you are given its state" + ("" if files else ", docs and file list")

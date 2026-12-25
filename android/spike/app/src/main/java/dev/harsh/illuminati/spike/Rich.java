@@ -7,13 +7,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Splits an answer into what the chat shows: Markdown text, and choice cards. Cards come from a
- * ```choices JSON block the models are asked to write, or from a Markdown table (one card per row),
- * because tables don't fit a phone screen. Pure Java, no Android, so it can be checked anywhere.
+ * Splits an answer into what the chat shows: Markdown text (tables included, drawn as tables), choice cards
+ * from a ```choices JSON block (only when a model asks the user to pick an option), screens from a ```screen
+ * block (a page the app renders into a picture) and older ```svg drawings. Pure Java, no Android.
  */
 final class Rich {
-    static final int TEXT = 0, CARDS = 1, PICTURE = 2;
+    static final int TEXT = 0, CARDS = 1, PICTURE = 2, SCREEN = 3;
     static final int SVG_MAX = 200_000;
+    static final int SCREEN_MAX = 120_000;
 
     static final class Card {
         String title = "", subtitle = "", image = "";
@@ -64,24 +65,23 @@ final class Rich {
                     i = j + 1;
                     continue;
                 }
-            } else if (t.startsWith("```")) {  // a code block: keep as is, never read tables inside it
+            } else if (t.startsWith("```screen")) {  // a screen the model built as a page
+                StringBuilder html = new StringBuilder();
+                int j = i + 1;
+                while (j < lines.length && !lines[j].trim().equals("```")) html.append(lines[j++]).append('\n');
+                String v = html.toString().trim();
+                if (j < lines.length && v.contains("<") && v.length() <= SCREEN_MAX) {
+                    flush(out, text);
+                    out.add(new Seg(SCREEN, v));
+                    i = j + 1;
+                    continue;
+                }
+            } else if (t.startsWith("```")) {  // a code block: keep as is
                 int j = i + 1;
                 while (j < lines.length && !lines[j].trim().startsWith("```")) j++;
                 for (int k = i; k <= Math.min(j, lines.length - 1); k++) text.append(lines[k]).append('\n');
                 i = j + 1;
                 continue;
-            } else if (t.startsWith("|") && i + 1 < lines.length && isRule(lines[i + 1])) {
-                List<String> head = cells(t);
-                List<List<String>> rows = new ArrayList<>();
-                int j = i + 2;
-                while (j < lines.length && lines[j].trim().startsWith("|")) { rows.add(cells(lines[j].trim())); j++; }
-                List<Card> cards = tableCards(head, rows);
-                if (!cards.isEmpty()) {
-                    flush(out, text);
-                    out.add(new Seg(cards));
-                    i = j;
-                    continue;
-                }
             }
             text.append(l).append('\n');
             i++;
@@ -95,7 +95,7 @@ final class Rich {
         StringBuilder b = new StringBuilder();
         for (Seg s : split(md)) {
             if (s.kind == TEXT) { b.append(s.text).append("\n\n"); continue; }
-            if (s.kind == PICTURE) { b.append("(a picture)\n\n"); continue; }
+            if (s.kind == PICTURE || s.kind == SCREEN) { b.append("(a picture)\n\n"); continue; }
             for (Card c : s.cards) {
                 b.append("- **").append(c.title).append("**");
                 if (!c.subtitle.isEmpty()) b.append(": ").append(c.subtitle);
@@ -137,40 +137,6 @@ final class Rich {
             return null;  // not valid JSON: the block stays as text
         }
         return out;
-    }
-
-    static List<Card> tableCards(List<String> head, List<List<String>> rows) {
-        List<Card> out = new ArrayList<>();
-        if (head.size() < 2 || rows.isEmpty()) return out;  // a one-column table reads fine as text
-        for (List<String> r : rows) {
-            if (r.isEmpty() || unmark(r.get(0)).isEmpty()) continue;
-            Card c = new Card();
-            c.title = clip(unmark(r.get(0)), 80);
-            for (int k = 1; k < head.size() && k < r.size(); k++) {
-                String v = unmark(r.get(k));
-                if (!v.isEmpty()) c.points.add(clip(unmark(head.get(k)) + ": " + v, 200));
-            }
-            out.add(c);
-        }
-        return out;
-    }
-
-    private static boolean isRule(String l) {
-        String t = l.trim();
-        return t.startsWith("|") && t.contains("-") && t.replaceAll("[|:\\-\\s]", "").isEmpty();
-    }
-
-    private static List<String> cells(String row) {
-        String r = row.trim();
-        if (r.startsWith("|")) r = r.substring(1);
-        if (r.endsWith("|")) r = r.substring(0, r.length() - 1);
-        List<String> out = new ArrayList<>();
-        for (String c : r.split("(?<!\\\\)\\|", -1)) out.add(c.trim().replace("\\|", "|"));
-        return out;
-    }
-
-    static String unmark(String s) {
-        return s.replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1").replaceAll("[*_`]+", "").replace("<br>", " ").trim();
     }
 
     private static String clip(String s, int n) {

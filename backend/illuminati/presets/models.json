@@ -116,7 +116,8 @@
       "image_args": [
         "--image",
         "{file}"
-      ]
+      ],
+      "image_tool": true
     },
     {
       "id": "antigravity",
@@ -173,7 +174,8 @@
         "agy",
         "google"
       ],
-      "prompt_via": "arg"
+      "prompt_via": "arg",
+      "image_tool": true
     },
     {
       "id": "gemini-free",

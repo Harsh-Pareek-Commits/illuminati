@@ -112,6 +112,8 @@ public class HomeActivity extends Activity implements Council.Listener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Screens are saved by drawing their WebView; this makes it draw the whole page, not just what's visible.
+        try { android.webkit.WebView.enableSlowWholeDocumentDraw(); } catch (Throwable ignored) { }
         Theme.init(this);
         Theme.window(this);
         store = Store.get(this);
@@ -2193,8 +2195,8 @@ public class HomeActivity extends Activity implements Council.Listener {
     }
 
     /**
-     * An answer as the chat shows it: Markdown text, with options as swipeable cards. Cards come from the
-     * models' choices block, or from a Markdown table (a card per row), since tables don't fit the screen.
+     * An answer as the chat shows it: Markdown text (tables drawn as tables), options as swipeable cards only
+     * where a model wrote a choices block, and screens (a page a model built) shown as pictures.
      */
     private View richText(String md, float size, int color) {
         LinearLayout box = column();
@@ -2205,6 +2207,8 @@ public class HomeActivity extends Activity implements Council.Listener {
                 v = cardStrip(seg.cards);
             } else if (seg.kind == Rich.PICTURE) {
                 v = pictureView(seg.text);
+            } else if (seg.kind == Rich.SCREEN) {
+                v = screenView(seg.text);
             } else {
                 TextView t = sans("", size, color, Theme.serif());
                 t.setLineSpacing(dp(2), 1.12f);
@@ -2250,6 +2254,120 @@ public class HomeActivity extends Activity implements Council.Listener {
             box.addView(t);
         }
         return box;
+    }
+
+    /**
+     * A screen a model built as a page (HTML and CSS), shown as a picture at its real proportions. The WebView
+     * runs no scripts, loads nothing from the network or the phone, follows no links and takes no touches (the
+     * chat still scrolls). Save draws it into a PNG in Pictures/Illuminati.
+     */
+    private View screenView(String html) {
+        LinearLayout box = column();
+        android.webkit.WebView web;
+        try {
+            web = new android.webkit.WebView(this);
+        } catch (Exception noWebView) {
+            box.addView(sans("This screen can't be shown: the phone's WebView is missing or updating.", 12.5f, MUTED, Theme.sans()));
+            return box;
+        }
+        android.webkit.WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(false);
+        ws.setBlockNetworkLoads(true);
+        ws.setBlockNetworkImage(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setDomStorageEnabled(false);
+        ws.setGeolocationEnabled(false);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setSupportZoom(false);
+        ws.setBuiltInZoomControls(false);
+        ws.setDisplayZoomControls(false);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setLongClickable(false);
+        web.setHapticFeedbackEnabled(false);
+        web.setOnTouchListener((v, e) -> true);  // a picture: no taps, links or text selection
+        String page = Screens.page(html);
+        int cssWidth = Screens.viewportWidth(page);
+        int w = getResources().getDisplayMetrics().widthPixels - dp(40);
+        int start = Math.round(w * (cssWidth <= 500 ? 844f / 390f : 800f / 1280f));
+        web.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest r) {
+                return true;  // no navigation away from the screen
+            }
+
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebView v,
+                                                                             android.webkit.WebResourceRequest r) {
+                if (r.getUrl() != null && "data".equals(r.getUrl().getScheme())) return null;  // inline pictures only
+                return new android.webkit.WebResourceResponse("text/plain", "utf-8",
+                        new java.io.ByteArrayInputStream(new byte[0]));
+            }
+
+            @Override
+            public void onPageFinished(android.webkit.WebView v, String url) {
+                v.postDelayed(() -> fitScreen(v, cssWidth), 120);
+                v.postDelayed(() -> fitScreen(v, cssWidth), 700);  // after fonts and late layout
+            }
+        });
+        web.setClipToOutline(true);
+        web.setBackground(Theme.rounded(this, SURFACE, LINE, 14));
+        box.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, start));
+        web.loadDataWithBaseURL("about:blank", page, "text/html", "utf-8", null);
+        TextView save = sans("Save picture", 12.5f, GOLD, Theme.sansMedium());
+        save.setPadding(0, dp(8), 0, 0);
+        save.setOnClickListener(v -> saveScreen(web));
+        box.addView(save);
+        return box;
+    }
+
+    /** Sizes a screen's WebView to its whole page, so it reads as one picture. */
+    private void fitScreen(android.webkit.WebView v, int cssWidth) {
+        if (v.getWidth() <= 0 || v.getContentHeight() <= 0) return;
+        float scale = v.getWidth() / (float) Math.max(1, cssWidth);
+        int h = Math.min(Math.round(v.getContentHeight() * scale), v.getWidth() * 6);
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp != null && h > 0 && Math.abs(lp.height - h) > 2) {
+            lp.height = h;
+            v.setLayoutParams(lp);
+        }
+    }
+
+    private void saveScreen(android.webkit.WebView web) {
+        if (android.os.Build.VERSION.SDK_INT < 29) { toast("Saving pictures needs Android 10 or newer."); return; }
+        if (web.getWidth() <= 0 || web.getHeight() <= 0) { toast("The screen isn't ready yet."); return; }
+        android.graphics.Bitmap bmp;
+        try {
+            bmp = android.graphics.Bitmap.createBitmap(web.getWidth(), web.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+            cv.drawColor(android.graphics.Color.WHITE);
+            web.draw(cv);
+        } catch (Throwable e) {
+            toast("Couldn't save the picture: " + e.getMessage());
+            return;
+        }
+        android.graphics.Bitmap shot = bmp;
+        new Thread(() -> {
+            try {
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "illuminati-screen-" + System.currentTimeMillis() + ".png");
+                values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Illuminati");
+                android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IllegalStateException("no space in Pictures");
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(uri)) {
+                    shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+                }
+                runOnUiThread(() -> toast("Saved to Pictures/Illuminati"));
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Couldn't save the picture: " + e.getMessage()));
+            } finally {
+                shot.recycle();
+            }
+        }).start();
     }
 
     /** A picture file a model made, shown at the bubble's width, with Save. Only files the engine kept are read. */

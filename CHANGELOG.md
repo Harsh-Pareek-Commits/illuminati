@@ -3,6 +3,22 @@
 Versions follow semantic versioning (`MAJOR.MINOR.PATCH`) from `VERSION`. Each APK also carries a build number from CI: `0.3.0 (build 16)`.
 Every user-visible change bumps `VERSION` and adds an entry here in the same commit.
 
+## 0.22.0 — 2026-12-25
+
+- **Pictures of screens look like real screenshots.** Asking for images of a UI, screen, layout, page, form, diagram
+  or chart no longer gets a simple vector drawing. The lead model builds each screen as a real page (HTML and CSS,
+  designed at phone width) and the app shows it as a picture you can save, the same way Claude makes UI mockups
+  when you ask it on its own. Up to 4 screens per answer. This now works in code project chats too ("create images
+  of the UI"), using the project's code, which before was never treated as a picture request.
+- **Real pictures only, never sketches.** The council no longer draws SVG art when you ask for a picture or photo.
+  Photos, illustrations and artwork come only from a model whose own app makes pictures (Codex, Antigravity).
+  A model that hasn't run the picture test yet but has an image tool now tries; one that failed the test isn't
+  asked. If no model can make one, the chat says so plainly instead of drawing something.
+- **Replies read like a normal chat.** Answers are no longer pushed into swipeable cards. Models write short
+  paragraphs, lists and small tables, and tables show as real tables. Cards appear only when a model asks you to
+  pick one of a few options.
+- **@mentions:** asking a model that can't make pictures for one now tells you which model can.
+
 ## 0.21.0 — 2026-12-22
 
 - **Speak instead of typing.** The chat box has a microphone button. Tap it and speak; your words appear in the
