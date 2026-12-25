@@ -172,6 +172,8 @@ if p.startswith("Generate this image"):
     if me in os.environ.get("MAKERS", ""):
         open("made.png", "wb").write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 3000)
     print(json.dumps({"result": "done"}))
+elif "First decide which files you need to read" in p:
+    print(json.dumps({"result": json.dumps({"message": "I'll read the screen.", "files": ["assets/index.html"]})}))
 elif p.startswith("The user wants to see pictures of screens"):
     if me in os.environ.get("NO_SCREEN", ""):
         print(json.dumps({"result": "I can only describe it."}))
@@ -299,3 +301,35 @@ def test_a_screen_follow_up_keeps_the_earlier_screens(tmp_path, monkeypatch):
                 env={"FAKE_LOG": str(log)})
     prompt = next(p for p in log.read_text().split("<<<END>>>") if p.startswith("The user wants to see pictures"))
     assert prompt.count("ORDERS-SCREEN") == 1  # in the earlier result, not again in the history
+
+
+def test_ui_images_in_a_code_project_chat_become_screens_from_the_real_files(tmp_path, monkeypatch):
+    """Harsh's 'Create the ui images' in his app's chat: the scout reads the screen files for pictures (not for a
+    screenshot pipeline), then the screens are built from the app's own HTML."""
+    r = tmp_path / "repo"
+    (r / "assets").mkdir(parents=True)
+    (r / "assets" / "index.html").write_text("<style>.btn{background:#f5b400}</style><div class=btn>Ship</div>")
+    subprocess.run(["git", "init", "-q", str(r)], check=True)
+    subprocess.run(["git", "-C", str(r), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"], check=True)
+    log = tmp_path / "p.log"
+    ev = run_screens(tmp_path, monkeypatch, {"task": "Create the ui images", "architect": "a", "repo": str(r)},
+                     env={"FAKE_LOG": str(log)})
+    prompts = log.read_text().split("<<<END>>>")
+    scout = next(p for p in prompts if "First decide which files" in p)
+    assert "no screenshot tool, browser or pipeline is needed" in scout
+    screens = next(p for p in prompts if p.startswith("The user wants to see pictures of screens"))
+    assert "background:#f5b400" in screens and "reuse their real markup" in screens
+    assert any("Making pictures of the screens" in e.get("text", "") for e in ev)
+    assert ev[-1]["state"] == "ANSWERED" and E.parse_screens(ev[-1]["final"])
+    assert not [e for e in ev if e.get("kind") == "scout"]  # no planning talk in the chat for pictures
+    assert any("read 1 screen file and is building the pictures" in e.get("text", "") for e in ev)
+
+
+def test_whole_page_html_blocks_count_as_screens():
+    t = "Here.\n```html\n<!doctype html><html><body>A</body></html>\n```\nand\n```html\n<div>snippet</div>\n```\n"
+    out = E.as_screens(t)
+    assert E.parse_screens(out) == ["<!doctype html><html><body>A</body></html>"]
+    assert "```html\n<div>snippet</div>" in out  # a snippet stays code
+    later = "```html\n<div>snippet</div>\n```\n```html\n<html><body>B</body></html>\n```\n"
+    assert E.parse_screens(E.as_screens(later)) == ["<html><body>B</body></html>"]
